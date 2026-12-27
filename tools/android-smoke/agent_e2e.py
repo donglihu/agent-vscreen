@@ -435,15 +435,20 @@ def phone_off():
     shell("settings", "put", "system", "screen_off_timeout", "15000")
     api("done")
     shell("input", "keyevent", "KEYCODE_SLEEP")
-    s = {}
-    for _ in range(45):
-        s = screen_off_state()
-        if s.get("phone_screen_off") and s.get("display_state") not in (None, "ON"):
+    # The screen reads OFF as soon as it is paused to save power. What has to be woken is its power group, which sleeps some
+    # 10 s after the phone: the system as a whole is asleep only when every group is.
+    t0 = time.time()
+    asleep = ""
+    while time.time() - t0 < 90:
+        asleep = (re.findall(r"^\s*mWakefulness=(\w+)", shell("dumpsys", "power"), re.M) or [""])[0]
+        if asleep not in ("", "Awake"):
             break
-        time.sleep(2)
-    check("the screen sleeps between turns while the phone is off", s.get("phone_screen_off") is True and s.get("display_state") not in (None, "ON"),
-          json.dumps({k: s.get(k) for k in ("phone_screen_off", "display_state", "own_power_group", "flags_refused")}))
+        time.sleep(1)
+    s = screen_off_state()
+    check("the screen sleeps between turns while the phone is off", asleep not in ("", "Awake") and s.get("phone_screen_off") is True
+          and s.get("display_state") != "ON", "%s after %.0f s, %s" % (asleep, time.time() - t0, json.dumps({k: s.get(k) for k in ("display_state", "own_power_group", "flags_refused")})))
     lit = (s.get("keep_screen_on") or {}).get("woke")
+    wakes = s.get("wakes")
     r = api("launch com.android.settings", timeout=180)
     els = (r.get("screen") or {}).get("elements") or []
     check("launch with the phone off opens the app", r.get("ok") is True and len(els) > 0, "%s elements=%d" % (why(r), len(els)))
@@ -452,7 +457,7 @@ def phone_off():
     check("the picture is from now", r.get("ok") is True and "s old" not in text, text[:300].replace("\n", " | "))
     s = screen_off_state()
     check("only the background screen woke", s.get("display_state") == "ON" and s.get("phone_screen_off") is True
-          and (s.get("keep_screen_on") or {}).get("woke") == lit, json.dumps(s)[:500])
+          and s.get("wakes", 0) > (wakes or 0) and (s.get("keep_screen_on") or {}).get("woke") == lit, "wakes were %s, %s" % (wakes, json.dumps(s)[:500]))
     shell("input", "keyevent", "KEYCODE_WAKEUP")
     shell("wm", "dismiss-keyguard")
 
