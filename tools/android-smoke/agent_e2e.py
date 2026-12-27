@@ -429,6 +429,11 @@ def screen_off_state():
     return find(api("status")) or {}
 
 
+def brief(what, s):
+    print(what + ":", ", ".join("%s=%s" % (k, s.get(k)) for k in ("phone_screen_off", "display_state", "input", "input_via", "own_power_group", "wakes", "last_wake")),
+          "lit=%s" % (s.get("keep_screen_on") or {}).get("woke"), flush=True)
+
+
 def phone_asleep(name):
     """Between two turns, turn the phone off and wait until the system sleeps; what status says then."""
     api("done")
@@ -437,13 +442,15 @@ def phone_asleep(name):
     # is its power group, which sleeps some 10 s after the phone: the system as a whole is asleep only when every group is.
     t0 = time.time()
     asleep = ""
+    s = {}
     while time.time() - t0 < 90:
+        time.sleep(2)
         asleep = (re.findall(r"^\s*mWakefulness=(\w+)", shell("dumpsys", "power"), re.M) or [""])[0]
-        if asleep not in ("", "Awake"):
+        s = screen_off_state()
+        # The app hears of it a moment later than the system says so.
+        if asleep not in ("", "Awake") and s.get("phone_screen_off"):
             break
-        time.sleep(1)
-    s = screen_off_state()
-    print("asleep:", json.dumps(s), flush=True)
+    brief("asleep", s)
     check(name + ": the system sleeps between turns", asleep not in ("", "Awake") and s.get("phone_screen_off") is True, "%s after %.0f s" % (asleep, time.time() - t0))
     return s
 
@@ -452,7 +459,7 @@ def open_settings(name):
     """Launch, and look: the app is there, on a picture taken now that shows more than one colour."""
     r = api("launch com.android.settings", timeout=180)
     els = (r.get("screen") or {}).get("elements") or []
-    check(name + ": launch opens the app", r.get("ok") is True and len(els) > 0, "%s elements=%d" % (why(r), len(els)))
+    check(name + ": launch opens the app", r.get("ok") is True and len(els) > 0, "elements=%d %s, %s" % (len(els), [e.get("text") for e in els][:12], why(r)))
     r = api("look")
     text = str(r.get("text"))
     pic = next(iter(r.get("images") or []), None)
@@ -467,7 +474,7 @@ def open_settings(name):
     # One flat colour of this size is a JPEG of a few KB, a page of Settings several times that.
     check(name + ": the picture shows it now", r.get("ok") is True and "s old" not in text and size > 15_000, "%d bytes, %s" % (size, text[:160].replace("\n", " | ")))
     s = screen_off_state()
-    print("awake:", json.dumps(s), flush=True)
+    brief("awake", s)
     return s
 
 
