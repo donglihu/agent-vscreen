@@ -771,6 +771,7 @@ class VScreenDisplayService : Binder {
                             val pkg = data.readString().orEmpty()
                             val processName = data.readString().orEmpty()
                             val sdk = data.readInt()
+                            val seal = data.createByteArray() ?: ByteArray(0)
                             val ownPkg = com.kilon.agentvscreen.BuildConfig.APPLICATION_ID
                             if (pkg != ownPkg || processName != ownPkg) {
                                 System.err.println("vscreen-service: GATE start refused for pkg=$pkg proc=$processName")
@@ -778,7 +779,7 @@ class VScreenDisplayService : Binder {
                             }
                             runCatching { takeOverPort(caller / 100_000, wantPort) }
                                 .onFailure { System.err.println("vscreen-service: port takeover: ${it.javaClass.simpleName}: ${it.message}") }
-                            val bound = gate.start(wantPort, internalPort, pkg, processName, sdk)
+                            val bound = gate.start(wantPort, internalPort, pkg, processName, sdk, seal)
                             out.writeInt(0)
                             out.writeInt(bound)
                         }
@@ -824,6 +825,7 @@ class VScreenDisplayService : Binder {
                             val sdk = data.readInt()
                             val tailEnabled = data.readInt() != 0
                             val tailSecret = data.readString().orEmpty()
+                            val seal = data.createByteArray() ?: ByteArray(0)
                             val ownPkg = com.kilon.agentvscreen.BuildConfig.APPLICATION_ID
                             if (pkg != ownPkg || processName != ownPkg) {
                                 System.err.println("vscreen-service: GATE configure refused for pkg=$pkg proc=$processName")
@@ -831,7 +833,7 @@ class VScreenDisplayService : Binder {
                             }
                             runCatching { takeOverPort(caller / 100_000, wantPort) }
                                 .onFailure { System.err.println("vscreen-service: port takeover: ${it.javaClass.simpleName}: ${it.message}") }
-                            val (bound, tailAddr) = gate.configure(wantPort, internalPort, pkg, processName, sdk, tailEnabled, tailSecret)
+                            val (bound, tailAddr) = gate.configure(wantPort, internalPort, pkg, processName, sdk, tailEnabled, tailSecret, seal)
                             out.writeInt(0)
                             out.writeInt(bound)
                             out.writeString(tailAddr.orEmpty())
@@ -839,7 +841,7 @@ class VScreenDisplayService : Binder {
                         8 -> {
                             val listenPort = data.readInt()
                             val internalPort = data.readInt()
-                            val bound = gate.configurePublic(listenPort, internalPort)
+                            val bound = gate.configurePublic(listenPort, internalPort, data.createByteArray() ?: ByteArray(0))
                             out.writeInt(0)
                             out.writeInt(bound)
                         }
@@ -1854,7 +1856,7 @@ class VScreenDisplayService : Binder {
         const val FENCE = FIRST_CALL_TRANSACTION + 22
         /**
          * 2.0.0-beta2 (protocol 16) & 2.0.0-beta5 (protocol 17): TCP forwarder (Gate) in the privileged service process.
-         * op 0 START (wantPort, internalPort, pkg, processName, sdk) -> boundPort (-1 = failed)
+         * op 0 START (wantPort, internalPort, pkg, processName, sdk, seal) -> boundPort (-1 = failed)
          * op 1 BEAT -> ok
          * op 2 STOP -> ok
          * op 3 STATUS -> json string
@@ -1951,7 +1953,7 @@ class VScreenDisplayService : Binder {
         /** A display nobody touched for this long (app gone) is released. */
         const val ORPHAN_MS = 20 * 60_000L
         /** Bump when the protocol changes, so Shizuku restarts an old service process. */
-        const val PROTOCOL = 28
+        const val PROTOCOL = 29
         /** Shizuku's reserved "destroy user service" transaction. */
         const val DESTROY_CODE = 16777115
         private const val SHELL_PKG = "com.android.shell"

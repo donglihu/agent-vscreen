@@ -779,6 +779,7 @@ internal object VScreenRemoteDisplay {
         call(VScreenDisplayService.GATE, bound = bound, write = {
             it.writeInt(0); it.writeInt(wantPort); it.writeInt(internalPort)
             it.writeString(pkg); it.writeString(processName); it.writeInt(sdk)
+            it.writeByteArray(GateSeal.key)
         }) { it.readInt() }
 
     fun gateBeat(): Result<Unit> = call(VScreenDisplayService.GATE, { it.writeInt(1) }) { }
@@ -827,6 +828,7 @@ internal object VScreenRemoteDisplay {
             it.writeInt(sdk)
             it.writeInt(if (tailnetEnabled) 1 else 0)
             it.writeString(tailnetSecret)
+            it.writeByteArray(GateSeal.key)
         }) { it.readInt() to it.readString()?.takeIf { s -> s.isNotEmpty() } }
 
     /** Configure Gate's public MCP loopback wake-forwarder (GATE op 8). */
@@ -835,6 +837,7 @@ internal object VScreenRemoteDisplay {
             it.writeInt(8)
             it.writeInt(listenPort)
             it.writeInt(internalPort)
+            it.writeByteArray(GateSeal.key)
         }) { it.readInt() }
 
     /** Stop Gate's public MCP loopback wake-forwarder (GATE op 9). */

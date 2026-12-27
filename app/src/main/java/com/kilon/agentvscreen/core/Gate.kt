@@ -86,6 +86,8 @@ internal class Gate(
     @Volatile private var server: ServerSocket? = null
     @Volatile private var wantPortStart: Int = 0
     @Volatile private var internalPort: Int = 0
+    /** The app's key ([GateSeal]); until the app has given it, one that nobody can answer to. */
+    @Volatile private var seal: ByteArray = GateSeal.key
     @Volatile private var forwardTarget = ForwardTarget(0, false, "")
     @Volatile private var pkg: String = ""
     @Volatile private var processName: String = ""
@@ -162,11 +164,13 @@ internal class Gate(
         sdk: Int,
         tailEnabled: Boolean,
         tailSecret: String,
+        seal: ByteArray = GateSeal.key,
     ): Pair<Int, String?> {
-        if (wantPort !in 1..65535 || internalPort !in 1..65535) return -1 to null
+        if (wantPort !in 1..65535 || internalPort !in 1..65535 || seal.size != GateSeal.KEY) return -1 to null
         val spanEnd = minOf(wantPort + ApiConfig.PORT_SPAN, 65536)
         synchronized(lifecycleLock) {
             stopped = false
+            this.seal = seal
             this.tailnetEnabled = tailEnabled
             this.tailSecret = if (tailEnabled) tailSecret else ""
             val cur = server
@@ -222,8 +226,8 @@ internal class Gate(
         }
     }
 
-    fun start(wantPort: Int, internalPort: Int, pkg: String, processName: String, sdk: Int): Int =
-        configure(wantPort, internalPort, pkg, processName, sdk, tailnetEnabled, tailSecret).first
+    fun start(wantPort: Int, internalPort: Int, pkg: String, processName: String, sdk: Int, seal: ByteArray = GateSeal.key): Int =
+        configure(wantPort, internalPort, pkg, processName, sdk, tailnetEnabled, tailSecret, seal).first
 
     fun beat() {
         lastBeatMs = clock.nowMs()
@@ -257,10 +261,11 @@ internal class Gate(
      * Configure Gate's public MCP loopback wake-forwarder ([listenPort] e.g. 18785 or 18790 -> [internalPort]).
      * Survives On-Demand sleep so incoming Cloudflare / Funnel / ngrok connections wake HostService automatically.
      */
-    fun configurePublic(listenPort: Int, internalPort: Int): Int {
-        if (listenPort !in 1..65535 || internalPort !in 0..65535) return -1
+    fun configurePublic(listenPort: Int, internalPort: Int, seal: ByteArray = GateSeal.key): Int {
+        if (listenPort !in 1..65535 || internalPort !in 0..65535 || seal.size != GateSeal.KEY) return -1
         return synchronized(lifecycleLock) {
             if (stopped) return@synchronized -1
+            this.seal = seal
             val cur = pubServer
             if (cur != null && !cur.isClosed && pubBoundPort == listenPort) {
                 pubInternalPort = internalPort
@@ -874,9 +879,9 @@ internal class Gate(
     }
 
     /**
-     * Connect to the app's internal loopback port and require the 1-byte accept-ack (`0x06`) within
-     * [ACCEPT_ACK_MS] before any client bytes are forwarded. Rejects EOF, RST, timeout (frozen process),
-     * or any unexpected byte by closing the socket and returning null.
+     * Connect to the app's internal loopback port and require its answer ([GateSeal]: `0x06` and a proof that it is the
+     * app) within [ACCEPT_ACK_MS] before any client bytes are forwarded. Rejects EOF, RST, timeout (frozen process),
+     * or any other answer by closing the socket and returning null.
      */
     private fun connectInternalWithAck(port: Int = forwardTarget.internalPort): Socket? {
         if (port !in 1..65535) return null
@@ -884,8 +889,7 @@ internal class Gate(
         return try {
             s.connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), CONNECT_TIMEOUT_MS)
             s.soTimeout = ACCEPT_ACK_MS
-            val b = s.getInputStream().read()
-            if (b != ACCEPT_ACK_BYTE) {
+            if (!GateSeal.isApp(s, seal)) {
                 runCatching { s.close() }
                 return null
             }
