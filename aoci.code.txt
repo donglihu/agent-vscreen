@@ -17,6 +17,12 @@ gradlew[XV2S]: F:Gradle包装脚本(自动生成) | R:- | A:- | S:-
 keystore.properties.example[FV3T]: F:发版签名配置模板：keystore路径、密码与别名占位 | R:code:app/build.gradle.kts | A:- | S:真文件keystore.properties与jks不能提交
 settings.gradle.kts[FV4T]: F:Gradle仓库配置并包含主模块:app与评测折磨模块:torture | R:code:build.gradle.kts,code:torture/build.gradle.kts | A:- | S::torture仅供评测场使用，不进入发布产物
 README.es.md[SU4S]: F:西班牙语项目入口，展示用途、Android平台前提、安装验签、Shizuku或Root配置及本机、远程与云端接入步骤，链接接口与用户文档 | R:code:README.md,code:API.md | A:- | S:截图与教学视频复用英文素材，界面用词对齐 strings.tsv 西语列
+README.zh-TW.md[SU4S]: F:繁体中文项目入口，内容与英文README逐行对应，覆盖用途、平台前提、安装验签、Shizuku或Root配置及本机、远程与云端接入 | R:code:README.md,code:API.md | A:- | S:版本行由DocsSyncTest同步
+README.ko.md[SU4S]: F:韩语项目入口，内容与英文README逐行对应，覆盖用途、平台前提、安装验签、Shizuku或Root配置及本机、远程与云端接入 | R:code:README.md,code:API.md | A:- | S:版本行由DocsSyncTest同步
+README.fr.md[SU4S]: F:法语项目入口，内容与英文README逐行对应，覆盖用途、平台前提、安装验签、Shizuku或Root配置及本机、远程与云端接入 | R:code:README.md,code:API.md | A:- | S:版本行由DocsSyncTest同步
+README.pt-BR.md[SU4S]: F:巴西葡萄牙语项目入口，内容与英文README逐行对应，覆盖用途、平台前提、安装验签、Shizuku或Root配置及本机、远程与云端接入 | R:code:README.md,code:API.md | A:- | S:版本行由DocsSyncTest同步
+README.ru.md[SU4S]: F:俄语项目入口，内容与英文README逐行对应，覆盖用途、平台前提、安装验签、Shizuku或Root配置及本机、远程与云端接入 | R:code:README.md,code:API.md | A:- | S:版本行由DocsSyncTest同步
+README.id.md[SU4S]: F:印尼语项目入口，内容与英文README逐行对应，覆盖用途、平台前提、安装验签、Shizuku或Root配置及本机、远程与云端接入 | R:code:README.md,code:API.md | A:- | S:版本行由DocsSyncTest同步
 
 ===/<repository>/app/===
 build.gradle.kts[FV7T]: F:声明Android主模块SDK 37、最低30、目标35及2.1.0-beta1（默认110），配置签名、目标ABI、Compose、推理库与测试 | R:code:app/proguard-rules.pro,code:.github/workflows/ci.yml | A:avsUnsignedRelease,avsVersionCode,versionName | S:avsUnsignedRelease不得读取签名属性；debug可含x86_64供模拟器，release仅arm64且依赖原生隧道解包执行
