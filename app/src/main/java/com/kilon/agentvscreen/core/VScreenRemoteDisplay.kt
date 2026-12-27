@@ -478,6 +478,8 @@ internal object VScreenRemoteDisplay {
 
     /** 2.0.0: flag sets the service tried before the one the screen got, with the reason each was refused. */
     @Volatile var rejectedFlags: List<String> = emptyList(); private set
+    /** 0: the service walks its flag ladder. The emulator tests ask for a display as a stricter system would give it. */
+    @Volatile internal var askedFlags = 0
 
     fun create(name: String, width: Int, height: Int, dpi: Int, surface: Surface): Result<Created> = runCatching {
         val b = service("create").getOrThrow()
@@ -486,7 +488,7 @@ internal object VScreenRemoteDisplay {
             try {
                 data.writeInterfaceToken(VScreenDisplayService.DESCRIPTOR)
                 data.writeString(name); data.writeInt(width); data.writeInt(height); data.writeInt(dpi)
-                data.writeInt(0) // 0 = let the service walk its flag ladder
+                data.writeInt(askedFlags)
                 surface.writeToParcel(data, 0)
                 b.transact(VScreenDisplayService.CREATE, data, reply, 0)
                 if (reply.readInt() != 0) error(reply.readString() ?: "unknown error")

@@ -227,6 +227,12 @@ object VScreenAwake {
         if (st == Display.STATE_ON) {
             // While locked, Keyguard overrides PowerManager's timeout to 10 s globally; refresh our own power group.
             if (active && canWakeAloneFlags(flags) && displayId != Display.DEFAULT_DISPLAY && phoneLocked()) {
+                // Up to the first releases of Android 15 a display draws on when its group has fallen asleep, but takes
+                // no touches. Waking the group lights nothing.
+                if (screenOff && InputReach.interactiveProbe(displayId) == false && targetedWakeBudget.allow(monoClockMs()) && wakeDisplayFn(displayId)) {
+                    InputReach.invalidate(displayId)
+                    woken(displayId, true, "ASLEEP", true)
+                }
                 keepDisplayAwakeFn(displayId)
             }
             return null
@@ -255,16 +261,20 @@ object VScreenAwake {
             on = why == null
             if (!on && !targeted) return why
         }
-        wakes++
-        val w = LastWake(java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date()), on, stateName(st), wasOff)
-        lastWake = w
-        // 2.0.2-beta3 (#48): logs are English; what agents read is put in their language when they read it.
-        AppLogger.info(TAG, "display $displayId: ${w.time} ${if (on) "woken" else "wake failed"} (was ${w.was}${if (wasOff) ", phone screen off" else ""})")
+        woken(displayId, on, stateName(st), wasOff)
         if (on) {
             lastKeepAwakeOk = alone && phoneLocked() && keepDisplayAwakeFn(displayId)
             onWoken()
         }
         return if (on) tr(S.vscreen_awake_the_screen_had_gone_to, stateName(st), if (wasOff) "，手机熄屏中" else "", if (wasOff) ", phone screen off" else "") else tr(S.vscreen_awake_the_screen_is_asleep_and, stateName(st)) + keepScreenHint()
+    }
+
+    private fun woken(displayId: Int, on: Boolean, was: String, phoneOff: Boolean) {
+        wakes++
+        val w = LastWake(java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date()), on, was, phoneOff)
+        lastWake = w
+        // 2.0.2-beta3 (#48): logs are English; what agents read is put in their language when they read it.
+        AppLogger.info(TAG, "display $displayId: ${w.time} ${if (on) "woken" else "wake failed"} (was $was${if (phoneOff) ", phone screen off" else ""})")
     }
 
     private fun awaitDisplayOn(displayId: Int): Boolean {

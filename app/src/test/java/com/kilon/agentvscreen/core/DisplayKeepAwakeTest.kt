@@ -68,6 +68,30 @@ class DisplayKeepAwakeTest {
         assertEquals(listOf(displayId), kept)
     }
 
+    /** Before the later releases of Android 15 the display draws on while its power group sleeps and takes no touches. */
+    @Test
+    fun aDisplayThatDrawsWhileItsGroupSleepsIsWokenForCommandsAlone() {
+        var groupAwake = false
+        var wakeCalls = 0
+        VScreenAwake.stateOfFn = { Display.STATE_ON }
+        VScreenAwake.wakeDisplayFn = { wakeCalls++; groupAwake = true; true }
+        InputReach.interactiveProbe = { groupAwake }
+        fun ensure(flags: Int = ownGroupFlags) = VScreenAwake.ensureDisplay(displayId, flags, released = false, parked = false)
+        try {
+            val before = VScreenAwake.wakes
+            assertNull("the picture was never old: nothing to tell", ensure())
+            assertEquals(1, wakeCalls); assertEquals(before + 1, VScreenAwake.wakes)
+            now += 10_000L; ensure()
+            assertEquals("awake now", 1, wakeCalls)
+            groupAwake = false; now += 10_000L
+            ensure(plainFlags)
+            VScreenAwake.needsAwakeFn = { false }; ensure()
+            VScreenAwake.needsAwakeFn = { true }; VScreenAwake.setScreenOffForTest(false); ensure()
+            assertEquals("no group of its own, only a read, or the phone is on", 1, wakeCalls)
+            assertTrue(lit.isEmpty())
+        } finally { InputReach.resetForTest() }
+    }
+
     @Test
     fun passiveReadWhenScreenOffDoesNotWakeOrRefresh() {
         var wakeCalls = 0

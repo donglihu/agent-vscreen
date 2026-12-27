@@ -1128,7 +1128,7 @@ class VScreenDisplayService : Binder {
                 .invoke(power, time, WAKE_REASON_APPLICATION, details, attributionPackageForUid(android.os.Process.myUid()), displayId) != false
         }.getOrDefault(false)
         if (woke) return true
-        // Before Android 16 no wake call takes a display; a screen wake lock does. Letting go of it at once is fine:
+        // Only later releases of Android 15 have a wake call that takes a display. A screen wake lock does since 13; letting go of it at once is fine:
         // [pokePowerGroup] keeps the group awake from here on.
         return runCatching {
             val pm = ShellContext(base ?: systemContext()).getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
