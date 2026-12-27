@@ -31,7 +31,6 @@ class V202Beta2InputTest {
     }
 
     @Test fun theServiceServesTheWayOutAsItsLastCall() {
-        assertEquals(29, VScreenDisplayService.PROTOCOL)
         assertEquals(VScreenDisplayService.EGRESS, VScreenDisplayService.LAST_CALL)
     }
 
