@@ -405,9 +405,8 @@ internal class Gate(
     }
 
     private fun defaultTailnetEndpoint(): TailnetEndpoint? = runCatching {
-        val ifaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching null
-        while (ifaces.hasMoreElements()) {
-            val nif = ifaces.nextElement()
+        val ifaces = NetworkInterface.getNetworkInterfaces()?.toList() ?: return@runCatching null
+        for (nif in ifaces) {
             val name = nif.name.orEmpty()
             if (!name.startsWith("tun") || !nif.isUp || nif.isLoopback) continue
             val addrs = nif.inetAddresses
@@ -416,7 +415,12 @@ internal class Gate(
                 if (isTailnet(addr)) return@runCatching TailnetEndpoint(addr, nif.index)
             }
         }
-        null
+        // Native tailscaled bypasses VpnService. RootBackend also runs Gate as shell when su 2000 works.
+        val nif = kernelTailnetInterface(android.os.Process.myUid(), ifaces) { it.name } ?: return@runCatching null
+        kernelTailnetEndpoint(nif.index, nif.isUp, nif.isLoopback, nif.isPointToPoint, nif.inetAddresses.toList()) { addr ->
+            // A ServerSocket binds a local IP, not an interface. Reject an address shared with another link.
+            ifaces.any { it !== nif && it.inetAddresses.asSequence().contains(addr) }
+        }
     }.getOrNull()
 
     private fun closeListenerLocked() {
@@ -1224,6 +1228,19 @@ internal class Gate(
                 }
             }
             return out
+        }
+
+        internal fun <T> kernelTailnetInterface(uid: Int, interfaces: List<T>, name: (T) -> String?): T? =
+            if (RootMain.isRootOrShell(uid)) interfaces.singleOrNull { name(it) == "tailscale0" } else null
+
+        internal fun kernelTailnetEndpoint(
+            index: Int, up: Boolean, loopback: Boolean, pointToPoint: Boolean,
+            addresses: List<InetAddress>, usedElsewhere: (InetAddress) -> Boolean,
+        ): TailnetEndpoint? {
+            if (index <= 0 || !up || loopback || !pointToPoint) return null
+            val addr = addresses.singleOrNull(::isTailnet) ?: return null
+            if (usedElsewhere(addr)) return null
+            return TailnetEndpoint(addr, index)
         }
 
         internal fun isTailnet(a: InetAddress?): Boolean {
