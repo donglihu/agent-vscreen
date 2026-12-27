@@ -104,6 +104,7 @@ import com.kilon.agentvscreen.host.Audit
 import com.kilon.agentvscreen.host.CloseBehavior
 import com.kilon.agentvscreen.host.HostService
 import com.kilon.agentvscreen.host.ServiceControl
+import com.kilon.agentvscreen.host.UpdateFile
 import com.kilon.agentvscreen.host.Updates
 import com.kilon.agentvscreen.tr
 import kotlinx.coroutines.Dispatchers
@@ -318,6 +319,7 @@ fun SettingsTab(bottom: Dp) {
         Group(tr(S.settings_updates)) {
             val newer by Updates.newer.collectAsState()
             val checking by Updates.checking.collectAsState()
+            val loading = downloadState(newer?.let(UpdateFile::idOf))?.running == true
             ArrowPreference(
                 title = tr(S.settings_check_for_updates),
                 startAction = { SettingsIconBadge(Icons.Outlined.SystemUpdate) },
@@ -326,7 +328,8 @@ fun SettingsTab(bottom: Dp) {
                         if (newer != null) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantActions)
                 },
                 onClick = {
-                    if (newer != null) UpdateSheetHost.open.value = true
+                    // Also with a version found already: it may not be the newest any more.
+                    if (loading) UpdateSheetHost.open.value = true
                     else if (!checking) scope.launch { update = withContext(Dispatchers.IO) { Updates.check(ctx) } }
                 },
             )

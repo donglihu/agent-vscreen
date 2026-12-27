@@ -46,14 +46,15 @@ internal object UpdateSheetHost { val open = MutableStateFlow(false) }
 
 private fun titleOf(r: Updates.Release) = tr(S.settings_new_version, r.version)
 
-/** Home: a newer version, until it is installed or put off; a download shows here also when the sheet is closed. */
+/** Home: a newer version, until it is installed or skipped; a download shows here also when the sheet is closed. */
 @Composable
 internal fun UpdateRow() {
     val newer by Updates.newer.collectAsState()
-    val later by Updates.later.collectAsState()
+    val skipped by Updates.skipped.collectAsState()
+    val ctx = LocalContext.current
     val r = newer
     val file = downloadState(r?.let(UpdateFile::idOf))
-    AnimatedVisibility(r != null && (r.version != later || file != null)) {
+    AnimatedVisibility(r != null && (r.version != skipped || file != null)) {
         if (r != null) Card(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
             ArrowPreference(
                 title = titleOf(r),
@@ -63,7 +64,7 @@ internal fun UpdateRow() {
                     if (short != null) Value(short)
                     else Value(tr(if (file is Downloads.State.Done) S.update_install else S.update_now), MiuixTheme.colorScheme.primary)
                 },
-                onClick = { UpdateSheetHost.open.value = true },
+                onClick = { UpdateSheetHost.open.value = true; Updates.looked(ctx) },
             )
         }
     }
@@ -110,25 +111,21 @@ private fun Actions(r: Updates.Release, file: Downloads.State?, close: () -> Uni
     fun load() { asked = true; Downloads.start(ctx, UpdateFile(r)) }
     fun install() { asked = false; MainDisplay.start(ctx, UpdateFile.installer(ctx, r)) }
     LaunchedEffect(file) { if (asked && file is Downloads.State.Done && front.currentState.isAtLeast(Lifecycle.State.RESUMED) && !BackgroundOperation.agentTurnActive()) install() }
-    val two = Modifier.fillMaxWidth()
+    val done = file is Downloads.State.Done
+    val failed = file is Downloads.State.Failed
     if (file != null) DownloadBar(file)
-    when {
-        file == null -> Row(two, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SoftButton(onClick = { Updates.putOff(ctx, r.version); close() }, modifier = Modifier.weight(1f)) { Text(tr(S.settings_later)) }
-            if (r.apk != null) PrimaryButton(onClick = ::load, modifier = Modifier.weight(1f)) { Text(tr(S.update_now), color = MiuixTheme.colorScheme.onPrimary) }
-            else PrimaryButton(onClick = ::browser, modifier = Modifier.weight(1f)) { Text(tr(S.update_in_browser), color = MiuixTheme.colorScheme.onPrimary) }
-        }
-        file.running -> Row(two, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SoftButton(onClick = { Downloads.cancel(UpdateFile.idOf(r)) }, modifier = Modifier.weight(1f)) { Text(tr(S.app_picker_cancel)) }
-            PrimaryButton(onClick = close, modifier = Modifier.weight(1f)) { Text(tr(S.download_in_background), color = MiuixTheme.colorScheme.onPrimary) }
-        }
-        file is Downloads.State.Failed -> Row(two, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SoftButton(onClick = ::browser, modifier = Modifier.weight(1f)) { Text(tr(S.update_in_browser)) }
-            PrimaryButton(onClick = ::load, modifier = Modifier.weight(1f)) { Text(tr(S.live_help_try_again), color = MiuixTheme.colorScheme.onPrimary) }
-        }
-        else -> {
-            if (BackgroundOperation.agentTurnActive()) Text(tr(S.update_interrupts_task), fontSize = 14.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            PrimaryButton(onClick = ::install, modifier = two) { Text(tr(S.update_install), color = MiuixTheme.colorScheme.onPrimary) }
+    if (failed && r.apk != null) LinkButton(onClick = ::browser, compact = true) { Text(tr(S.update_in_browser)) }
+    if (done && BackgroundOperation.agentTurnActive()) Text(tr(S.update_interrupts_task), fontSize = 14.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val half = Modifier.weight(1f)
+        if (file?.running == true) {
+            SoftButton(onClick = { Downloads.cancel(UpdateFile.idOf(r)) }, modifier = half) { Text(tr(S.app_picker_cancel)) }
+            PrimaryButton(onClick = close, modifier = half) { Text(tr(S.download_in_background), color = MiuixTheme.colorScheme.onPrimary) }
+        } else {
+            SoftButton(onClick = { Updates.skip(ctx, r.version); close() }, modifier = half) { Text(tr(S.update_skip)) }
+            PrimaryButton(onClick = when { done -> ::install; r.apk != null -> ::load; else -> ::browser }, modifier = half) {
+                Text(tr(when { done -> S.update_install; r.apk == null -> S.update_in_browser; failed -> S.live_help_try_again; else -> S.update_now }), color = MiuixTheme.colorScheme.onPrimary)
+            }
         }
     }
 }

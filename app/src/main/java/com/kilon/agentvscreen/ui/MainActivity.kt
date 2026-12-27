@@ -109,7 +109,7 @@ class MainActivity : ComponentActivity(), AppHost {
         if (Prefs.serviceOn(this)) HostService.start(this)
         // 2.0.1-beta1: on demand too: opening the app is how the user is told to fix "not running", so it must.
         HostService.healServer(this, "app opened")
-        com.kilon.agentvscreen.host.Updates.checkDaily(this)
+        com.kilon.agentvscreen.host.Updates.opened(this)
         Overlay.refresh()
         // Shizuku's (or root's) answer can change while we are away: read it again.
         com.kilon.agentvscreen.host.Privileged.refresh()

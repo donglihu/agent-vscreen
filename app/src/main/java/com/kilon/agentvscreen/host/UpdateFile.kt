@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import com.kilon.agentvscreen.BuildConfig
 import com.kilon.agentvscreen.S
 import com.kilon.agentvscreen.tr
 import java.io.File
@@ -38,17 +37,19 @@ class UpdateFile(private val r: Updates.Release) : Downloads.Item {
     override fun next(ctx: Context): Intent = installer(ctx, r)
 
     companion object {
-        fun idOf(r: Updates.Release) = "update-${r.version}"
+        private const val ID = "update-"
+        fun idOf(r: Updates.Release) = "$ID${r.version}"
 
         private fun dir(ctx: Context) = File(ctx.cacheDir, "update")
         private fun file(ctx: Context, version: String) = File(dir(ctx), "agent-vscreen-$version.apk")
 
-        /** Files of versions this build has caught up with. */
-        internal fun sweep(ctx: Context) {
-            dir(ctx).listFiles()?.forEach { f ->
-                val v = f.name.removePrefix("agent-vscreen-").removeSuffix(".part").removeSuffix(".apk")
-                if (Updates.compare(v, BuildConfig.VERSION_NAME) <= 0) quiet("update-sweep") { f.delete() }
-            }
+        internal fun loading(r: Updates.Release) = Downloads.states.value[idOf(r)]?.running == true
+
+        /** [r] is the version to get (null: none is): what was loaded of others goes, and with it the offer to install it. */
+        internal fun keepOnly(ctx: Context, r: Updates.Release?) {
+            Downloads.states.value.keys.filter { it.startsWith(ID) && it != r?.let(::idOf) }.forEach { Downloads.cancel(it); DownloadService.forget(ctx, it) }
+            val keep = r?.let { file(ctx, it.version).name }
+            dir(ctx).listFiles()?.forEach { f -> if (f.name.removeSuffix(".part") != keep) quiet("update-sweep") { f.delete() } }
         }
 
         internal fun judge(theirs: PackageInfo?, ours: PackageInfo): String? = when {

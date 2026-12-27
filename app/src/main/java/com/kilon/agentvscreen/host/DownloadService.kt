@@ -32,10 +32,13 @@ class DownloadService : Service() {
         private const val CANCEL = "com.kilon.agentvscreen.DOWNLOAD_CANCEL"
 
         /** Called as the user taps, so the app is in front and may start it. Without it a download still runs while the app is open. */
-        internal fun start(ctx: Context) {
-            ctx.getSystemService(NotificationManager::class.java)?.cancel(DONE_ID)
+        internal fun start(ctx: Context, id: String) {
+            forget(ctx, id)
             runCatching { ctx.startForegroundService(Intent(ctx, DownloadService::class.java)) }.onFailure { AppLogger.warning("Downloads", "service: ${it.message}") }
         }
+
+        /** Take back the word that [id] has ended. */
+        internal fun forget(ctx: Context, id: String) { ctx.getSystemService(NotificationManager::class.java)?.cancel(id, DONE_ID) }
 
         /** How [item] ended, for a user who has left the app. */
         internal fun ended(ctx: Context, item: Downloads.Item, state: Downloads.State) {
@@ -43,7 +46,7 @@ class DownloadService : Service() {
             val text = when (state) { is Downloads.State.Done -> item.done; is Downloads.State.Failed -> state.why; else -> return }
             quiet("download-ended") {
                 val open = item.takeIf { state is Downloads.State.Done }?.next(ctx) ?: page(ctx, item)
-                ctx.getSystemService(NotificationManager::class.java)?.notify(DONE_ID, builder(ctx, item.title, text).setAutoCancel(true)
+                ctx.getSystemService(NotificationManager::class.java)?.notify(item.id, DONE_ID, builder(ctx, item.title, text).setAutoCancel(true)
                     .setContentIntent(PendingIntent.getActivity(ctx, DONE_ID, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build())
             }
         }

@@ -4,11 +4,13 @@ Full release history follows newest first. See also [GitHub Releases](https://gi
 
 ## 2.1.1-beta7 (versionCode 121)
 
-Fixes the background screen staying black while the phone is off, and supports kernel-mode Tailscale. The signature is unchanged: install over 2.1.0 or an earlier beta.
+Fixes the background screen staying black while the phone is off and update checks that stopped at an older version, and supports kernel-mode Tailscale. The signature is unchanged: install over 2.1.0 or an earlier beta.
 
 - **Opening an app with the phone off no longer shows a black screen** (#158, reported by [wuli2291-netizen](https://github.com/wuli2291-netizen); thank you). While the phone is off, the background screen sleeps between tasks too. The system call used to wake it on its own exists only since Android 16 and always failed on Android 13 to 15, so the app opened on a screen that draws nothing. On those versions a wake lock bound to the background screen now wakes it, and the main screen stays off.
 - **"Wake when needed" works for the picture too.** It used to light the phone only when touch was blocked. Now it also does so before a command whose screen cannot be woken on its own (Android 11 and 12, or a system that gives the screen no display group), up to the lock screen and within the same limits on frequency and heat. Keeping a task alive or watching a page never lights the phone, so a screen you turned off stays off.
 - `launch` says when the background screen had to be woken, and when it still sleeps, why and which setting helps.
+- **Checking for updates always finds the newest version.** Once a new version had been found, Check for updates only opened that one again, most visibly after downloading a version without installing it. Now it asks every time, and a newer version takes the place of the older one and its package. The quiet check when the app is opened runs at most once an hour instead of once a day, and opening the notes from the home page checks again too.
+- **Skip a version**, whether it is not downloaded yet, downloaded, or failed to. The home page stays quiet about that version and tells of the next one.
 - **Kernel-mode Tailscale** (#156, #159 by [vifdiwxfs](https://github.com/vifdiwxfs)): System Tailscale mode now finds the `tailscale0` interface that `tailscaled` makes on a rooted phone. Only a point-to-point interface of exactly that name counts; request signing, the device list and lockout for remote access are unchanged.
 
 ## 2.1.1-beta6 (versionCode 120)

@@ -106,7 +106,7 @@ object Downloads {
         if (run.wasAsked) return
         _states.update { it + (item.id to State.Connecting) }
         run.asked.countDown()
-        DownloadService.start(ctx.applicationContext)
+        DownloadService.start(ctx.applicationContext, item.id)
     }
 
     /** Stop; what is there already is kept for the next time. Also puts away how the last one ended. */

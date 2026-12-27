@@ -17,7 +17,9 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 1.3.0-beta19: check for a newer version on the project's GitHub releases (rainbow). By hand in Settings, and quietly
- * at most once a day when the app is opened; a newer one shows on the home page until it is installed or put off.
+ * when the app is opened and when a version found some time ago is looked at; a newer one shows on the home page until it
+ * is installed or skipped. There is one version to get at a time, the newest: finding it does away with what was loaded
+ * of the one before.
  * Nothing is downloaded or installed by itself: [UpdateFile] is, when the user asks. No data about the phone is sent
  * (a generic User-Agent, no token). GitHub is reached like a realtime vendor (ADR-013): users whose VPN leaves this app
  * out often cannot reach it from here, but can as the shell.
@@ -25,7 +27,9 @@ import java.util.concurrent.ConcurrentHashMap
 object Updates {
     const val PAGE = "https://github.com/kilolonion/agent-vscreen/releases"
     private const val REPO = "https://api.github.com/repos/kilolonion/agent-vscreen"
-    private const val DAY_MS = 24 * 3600_000L
+    /** Opening the app asks again after this long, looking at the version found after this long. */
+    private const val OPENED_MS = 3600_000L
+    private const val LOOKED_MS = 10 * 60_000L
     private const val HEAD_START_MS = 4_000L
     /** What a check and a download touch (a release file is handed out by the last two). */
     internal val HOSTS = listOf("api.github.com", "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com")
@@ -82,19 +86,26 @@ object Updates {
     /** The newest release seen that is newer than this build (null: none, or not checked yet). Kept across starts. */
     val newer = MutableStateFlow<Release?>(null)
     val checking = MutableStateFlow(false)
-    /** The version the user put off: it stays in Settings and leaves the home page. */
-    val later = MutableStateFlow<String?>(null)
+    /** The version the user does not want: it leaves the home page, and a check by hand still tells of it. */
+    val skipped = MutableStateFlow<String?>(null)
 
-    fun putOff(ctx: Context, version: String) { prefs(ctx).edit().putString("later", version).apply(); later.value = version }
+    fun skip(ctx: Context, version: String) {
+        prefs(ctx).edit().putString("later", version).apply()
+        skipped.value = version
+        UpdateFile.keepOnly(ctx, null)
+    }
 
-    private fun found(ctx: Context, r: Release?) {
+    internal fun found(ctx: Context, r: Release?) {
+        // One that is on its way is seen through; the next check brings the rest.
+        if (r != null && newer.value?.let { it.version != r.version && UpdateFile.loading(it) } == true) return
         prefs(ctx).edit().putString("newer", r?.json()).apply()
         newer.value = r
+        UpdateFile.keepOnly(ctx, r)
     }
 
     /** What the last check found, unless this build has caught up with it. */
     private fun restore(ctx: Context) {
-        later.value = prefs(ctx).getString("later", null)
+        skipped.value = prefs(ctx).getString("later", null)
         if (newer.value == null) newer.value = prefs(ctx).getString("newer", null)?.let { runCatching { Release.of(it) }.getOrNull() }
             ?.takeIf { compare(it.version, BuildConfig.VERSION_NAME) > 0 }
     }
@@ -194,12 +205,18 @@ object Updates {
         } finally { checking.value = false }
     }
 
-    /** At most once a day, quietly (the app's home calls it when opened). */
-    fun checkDaily(ctx: Context) {
+    /** The app is in front. */
+    fun opened(ctx: Context) {
         restore(ctx)
-        UpdateFile.sweep(ctx)
-        val at = prefs(ctx).getLong("checked_at", 0L)
-        if (Clock.recentWallStamp(at, Clock.wallMs(), DAY_MS - 1) || checking.value) return
+        UpdateFile.keepOnly(ctx, newer.value)
+        askAgain(ctx, OPENED_MS)
+    }
+
+    /** The user looks at the version found: there may be a newer one by now. */
+    fun looked(ctx: Context) = askAgain(ctx, LOOKED_MS)
+
+    private fun askAgain(ctx: Context, after: Long) {
+        if (Clock.recentWallStamp(prefs(ctx).getLong("checked_at", 0L), Clock.wallMs(), after) || checking.value) return
         Thread({ runCatching { check(ctx.applicationContext) } }, "vscreen-update-check").apply { isDaemon = true }.start()
     }
 }
