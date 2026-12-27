@@ -38,6 +38,25 @@ object Changes {
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
         Release(
+            versionCode = 120,
+            versionName = "2.1.1-beta6",
+            items = listOf(
+                Item(Kind.NEW, Audience.USER, "新增六种界面语言",
+                    "繁体中文、韩语、法语、葡萄牙语（巴西）、俄语、印尼语。",
+                    "Six more languages",
+                    "Traditional Chinese, Korean, French, Brazilian Portuguese, Russian and Indonesian.",
+                    Route.Language),
+                Item(Kind.NEW, Audience.USER, "在应用里更新",
+                    "有新版本时首页会提示，直接下载、校验并安装，可以放到后台下载，断了接着下。图标大模型也用同一套下载。",
+                    "Update inside the app",
+                    "The home page tells of a new version, which is downloaded, checked and installed from there. It goes on in the background, and where it stopped after a break. The large icon model downloads the same way."),
+                Item(Kind.IMPROVED, Audience.USER, "加固本机连接",
+                    "后台服务转交请求前，会先确认对方确实是本应用，别的应用无法趁它退出时冒充。",
+                    "Safer connections on the phone",
+                    "Before the background service hands on a request it makes sure that this app receives it. No other app can take its place while it is not running."),
+            ),
+        ),
+        Release(
             versionCode = 119,
             versionName = "2.1.1-beta5",
             items = listOf(
