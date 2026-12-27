@@ -1128,11 +1128,12 @@ class VScreenDisplayService : Binder {
                 .invoke(power, time, WAKE_REASON_APPLICATION, details, attributionPackageForUid(android.os.Process.myUid()), displayId) != false
         }.getOrDefault(false)
         if (woke) return true
+        // Before Android 16 no wake call takes a display; a screen wake lock does. Letting go of it at once is fine:
+        // [pokePowerGroup] keeps the group awake from here on.
         return runCatching {
-            val pm = ShellContext(base ?: systemContext()).getSystemService(Context.POWER_SERVICE) ?: return@runCatching false
-            // The four-argument PowerManager wrapper always includes a display ID. Never invoke a global wake API.
-            android.os.PowerManager::class.java.getMethod("wakeUp", longType, intType, stringType, intType)
-                .invoke(pm, time, WAKE_REASON_APPLICATION, details, displayId) != false
+            val pm = ShellContext(base ?: systemContext()).getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+            displayWakeLock(pm, displayId, details).run { acquire(); release() }
+            true
         }.getOrDefault(false)
     }
 
@@ -1815,6 +1816,18 @@ class VScreenDisplayService : Binder {
     companion object {
         /** Parallel `cmd appops get` reads in a full sound scan ([Sound.scanAll]). */
         private const val SCAN_WORKERS = 8 // private: public Int constants here are binder call codes (V142Beta6Test)
+        /** Taking it wakes the power group [displayId] is in and no other (Android 13+). */
+        internal fun displayWakeLock(pm: android.os.PowerManager, displayId: Int, tag: String): android.os.PowerManager.WakeLock {
+            val int = Int::class.javaPrimitiveType!!
+            @Suppress("DEPRECATION")
+            val flags = android.os.PowerManager.SCREEN_DIM_WAKE_LOCK or android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP
+            val lock = android.os.PowerManager::class.java.getMethod("newWakeLock", int, String::class.java, int)
+                .invoke(pm, flags, tag, displayId) as android.os.PowerManager.WakeLock
+            // The system looks up who asks by user and package together: name a pair that belongs together, as root too.
+            lock.setWorkSource(android.os.WorkSource::class.java.getConstructor(int, String::class.java)
+                .newInstance(android.os.Process.SHELL_UID, SHELL_PKG))
+            return lock
+        }
         internal fun attributionPackageForUid(uid: Int): String? = if (uid == 0) null else SHELL_PKG
         const val DESCRIPTOR = "com.kilon.agentvscreen.core.VScreenDisplayService"
         const val CREATE = FIRST_CALL_TRANSACTION
@@ -1953,7 +1966,7 @@ class VScreenDisplayService : Binder {
         /** A display nobody touched for this long (app gone) is released. */
         const val ORPHAN_MS = 20 * 60_000L
         /** Bump when the protocol changes, so Shizuku restarts an old service process. */
-        const val PROTOCOL = 29
+        const val PROTOCOL = 30
         /** Shizuku's reserved "destroy user service" transaction. */
         const val DESTROY_CODE = 16777115
         private const val SHELL_PKG = "com.android.shell"

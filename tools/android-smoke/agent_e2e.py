@@ -9,6 +9,7 @@ background thread on the way (status background_thread_deaths).
 1.4.2-beta6 adds the session and control scenarios: `launch --keep` keeps the page, park / unpark, Stop and takeover
 refuse the agent until the hand-back, a takeover outlives the agent's turn, and a long press the user stops midway is
 cancelled (no tap reaches the app).
+With the phone off (#158): the screen sleeps between turns, and opening an app wakes it without lighting the phone.
 """
 import json
 import re
@@ -414,6 +415,48 @@ def session_and_control(target, x=None, y=None):
     check("after mid-drag takeover hand-back the agent can look", r.get("ok") is True, why(r))
 
 
+def screen_off_state():
+    """status.screen_off, wherever the reply carries it."""
+    def find(o):
+        if isinstance(o, dict):
+            if isinstance(o.get("screen_off"), dict):
+                return o["screen_off"]
+            o = list(o.values())
+        for v in o if isinstance(o, list) else []:
+            hit = find(v)
+            if hit:
+                return hit
+    return find(api("status")) or {}
+
+
+def phone_off():
+    """#158: launch with the phone's screen off, after the background screen went to sleep between two turns."""
+    shell("settings", "put", "global", "stay_on_while_plugged_in", "0")
+    shell("settings", "put", "system", "screen_off_timeout", "15000")
+    api("done")
+    shell("input", "keyevent", "KEYCODE_SLEEP")
+    s = {}
+    for _ in range(45):
+        s = screen_off_state()
+        if s.get("phone_screen_off") and s.get("display_state") not in (None, "ON"):
+            break
+        time.sleep(2)
+    check("the screen sleeps between turns while the phone is off", s.get("phone_screen_off") is True and s.get("display_state") not in (None, "ON"),
+          json.dumps({k: s.get(k) for k in ("phone_screen_off", "display_state", "own_power_group", "flags_refused")}))
+    lit = (s.get("keep_screen_on") or {}).get("woke")
+    r = api("launch com.android.settings", timeout=180)
+    els = (r.get("screen") or {}).get("elements") or []
+    check("launch with the phone off opens the app", r.get("ok") is True and len(els) > 0, "%s elements=%d" % (why(r), len(els)))
+    r = api("look")
+    text = str(r.get("text"))
+    check("the picture is from now", r.get("ok") is True and "s old" not in text, text[:300].replace("\n", " | "))
+    s = screen_off_state()
+    check("only the background screen woke", s.get("display_state") == "ON" and s.get("phone_screen_off") is True
+          and (s.get("keep_screen_on") or {}).get("woke") == lit, json.dumps(s)[:500])
+    shell("input", "keyevent", "KEYCODE_WAKEUP")
+    shell("wm", "dismiss-keyguard")
+
+
 def main():
     global TOKEN
     setup()
@@ -467,6 +510,8 @@ def main():
                             and any(str(e.get("text")).startswith(o) for o in own)), target)
         el = next((e for e in els if e.get("text") == keep_target), {})
         session_and_control(keep_target, el.get("x"), el.get("y"))
+
+    phone_off()
 
     r = api("release")
     check("release", r.get("ok") is True, str(r.get("code")))

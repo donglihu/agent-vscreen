@@ -348,10 +348,11 @@ ssh -p 8022 -L 18765:127.0.0.1:18765 <手机地址>
   - 回合进行中：副屏保持唤醒，后台录制不停，所以下一次的【这段时间】能覆盖 agent 思考的这段时间；若在设置中开启“任务中保持亮屏”或“需要时点亮”，冷启动建屏后会立即持有亮屏锁，回合结束、`done` 或停止后立刻释放。
   - 回合结束后：副屏省电暂停，10 分钟后释放；下一条工作命令会自动唤醒或重建副屏。
   - `vscreen done`：这一轮做完了，回合马上结束，不用等 N 分钟。
+- **熄屏时唤醒副屏**：手机熄屏后，副屏在两轮之间也会休眠。要操作屏幕的命令（`launch`、`act` 等）会先唤醒它：Android 13 及以上只唤醒副屏自己的显示组，主屏保持熄灭；副屏没有独立显示组（Android 11、12，或系统拒绝）或单独唤醒没成功时，只有设为“需要时点亮”才点亮主屏（到锁屏页，同样受频控与过热限流约束）。唤醒的结果写在该命令的【注意】里。后台保活与盯屏（`--keep`）从不点亮主屏。
 - **熄屏输入可达性与路由（`status.screen_off`）**：
   - `screen_off.input` 为 `"ok"` / `"blocked"` / `"unknown"`（主屏亮着时为 `"ok"`），表示主屏熄灭时系统是否允许副屏接收触摸注入。
   - 当系统在熄屏时拦截副屏触摸（`"blocked"`）时：按文字或 `#编号` 定位且存在对应无障碍节点的点击、长按、滚动和文字输入会自动切换为无障碍节点动作，并在步骤回执及 `steps[].via` 中标注 `via=a11y`；纯坐标点按、偏移点击、滑动、拖拽、按键与闭环手势在设置为“需要时点亮”（`wake_when_needed`）时，先只唤醒副屏所在的独立显示组、主屏保持熄灭（标注 `via=wake_display`），系统不支持或 0.8 秒内未恢复时再短暂点亮主屏至锁屏页执行（标注 `via=wake`，受频控与过热限流约束），否则返回 `INPUT_BLOCKED_SCREEN_OFF`。
-  - `screen_off.keep_screen_on` 为 `{"enabled": bool, "mode": "allow_sleep"|"keep_on"|"wake_when_needed", "held": bool, "woke": n}`，其中 `enabled` 为兼容字段（等价于 `mode != "allow_sleep"`）。
+  - `screen_off.keep_screen_on` 为 `{"enabled": bool, "mode": "allow_sleep"|"keep_on"|"wake_when_needed", "held": bool, "woke": n}`，其中 `enabled` 为兼容字段（等价于 `mode != "allow_sleep"`），`woke` 是为副屏点亮过主屏的次数。
 - **过热保护状态（`status.thermal` 与 `THERMAL_STOP`）**：
   - `status` 与 `diag` 及 `THERMAL_STOP` 错误载荷均包含结构化对象 `thermal: {"battery_c": number|null, "status": 0..6|null, "phase": "normal"|"locked_hot"|"cooling"|"ready", "hard_stop_enabled": bool, "retry_after_s": number|null, "mode": "standard"|"relaxed"|"off", "headroom": number|null, "limited": bool, "ocr_paused": bool}`。`headroom` 是系统热余量预测（1.0 = 系统自己的“严重”点），不支持时为 null。
   - 判断以系统热状态与热余量为主，电池温度平滑后只作兜底，每档都要条件持续一段时间。宽松档（默认）在热状态 ≥ 4 或电池 ≥ 50°C 持续 60 秒降负载并暂停文字识别，热状态 ≥ 5 或电池 ≥ 55°C 持续 60 秒停止，热状态 6 或电池 ≥ 58°C 立即停止。标准档：热状态 ≥ 3、热余量 ≥ 1.0 或电池 ≥ 47°C 持续 30 秒降负载（`limited`）；热状态 ≥ 4 或电池 ≥ 50°C 持续 30 秒暂停文字识别（`ocr_paused`）；热状态 ≥ 4 或电池 ≥ 52°C 持续 60 秒停止后台任务，热状态 ≥ 5 或电池 ≥ 55°C 立即停止。停止后冷却达标持续 60 秒自动恢复（1 小时内再次触发需 180 秒），`retry_after_s` 为剩余秒数；用户也可在首页电源菜单提前恢复。**设置 › 过热保护** 可选宽松（默认）、标准或关闭（关闭需确认风险，只在达到标准档停止条件时提醒一次）。
