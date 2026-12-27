@@ -2,6 +2,15 @@
 
 Full release history follows newest first. See also [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) and [中文版本记录](CHANGELOG.zh-CN.md).
 
+## 2.1.1-beta7 (versionCode 121)
+
+Fixes the background screen staying black while the phone is off, and supports kernel-mode Tailscale. The signature is unchanged: install over 2.1.0 or an earlier beta.
+
+- **Opening an app with the phone off no longer shows a black screen** (#158, reported by [wuli2291-netizen](https://github.com/wuli2291-netizen); thank you). While the phone is off, the background screen sleeps between tasks too. The system call used to wake it on its own exists only since Android 16 and always failed on Android 13 to 15, so the app opened on a screen that draws nothing. On those versions a wake lock bound to the background screen now wakes it, and the main screen stays off.
+- **"Wake when needed" works for the picture too.** It used to light the phone only when touch was blocked. Now it also does so before a command whose screen cannot be woken on its own (Android 11 and 12, or a system that gives the screen no display group), up to the lock screen and within the same limits on frequency and heat. Keeping a task alive or watching a page never lights the phone, so a screen you turned off stays off.
+- `launch` says when the background screen had to be woken, and when it still sleeps, why and which setting helps.
+- **Kernel-mode Tailscale** (#156, #159 by [vifdiwxfs](https://github.com/vifdiwxfs)): System Tailscale mode now finds the `tailscale0` interface that `tailscaled` makes on a rooted phone. Only a point-to-point interface of exactly that name counts; request signing, the device list and lockout for remote access are unchanged.
+
 ## 2.1.1-beta6 (versionCode 120)
 
 Six more languages, updates inside the app, and safer connections on the phone. The signature is unchanged: install over 2.1.0 or an earlier beta.

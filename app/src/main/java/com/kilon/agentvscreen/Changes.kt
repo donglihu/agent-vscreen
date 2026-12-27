@@ -38,6 +38,21 @@ object Changes {
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
         Release(
+            versionCode = 121,
+            versionName = "2.1.1-beta7",
+            items = listOf(
+                Item(Kind.IMPROVED, Audience.BOTH, "熄屏后打开应用不再是黑屏",
+                    "Android 13～15 上，手机熄屏后休眠的副屏现在能单独唤醒，主屏保持熄灭。副屏没法单独唤醒的手机，设为“需要时点亮”就会点亮到锁屏页。",
+                    "No more black screen with the phone off",
+                    "On Android 13 to 15 the background screen now wakes on its own while the phone is off; the main screen stays off. Where it cannot, \"Wake when needed\" lights the phone up to its lock screen."),
+                Item(Kind.NEW, Audience.USER, "支持内核模式的 Tailscale",
+                    "“系统 Tailscale”现在能识别 Root 手机上由 tailscaled 直接建立的 tailscale0 网卡。",
+                    "Kernel-mode Tailscale",
+                    "System Tailscale now finds the tailscale0 interface that tailscaled makes on a rooted phone.",
+                    Route.Remote),
+            ),
+        ),
+        Release(
             versionCode = 120,
             versionName = "2.1.1-beta6",
             items = listOf(

@@ -2,6 +2,15 @@
 
 以下按时间倒序列出完整版本历史；另见 [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) 与 [English Changelog](CHANGELOG.md)。
 
+## 2.1.1-beta7（versionCode 121）
+
+修复手机熄屏后副屏全黑的问题，并支持内核模式的 Tailscale。签名不变，可从 2.1.0 或之前的测试版直接覆盖安装。
+
+- **熄屏后打开应用不再是黑屏**（#158，感谢 [wuli2291-netizen](https://github.com/wuli2291-netizen) 反馈）：手机熄屏时，副屏在两轮任务之间也会休眠。之前用来单独唤醒副屏的系统接口从 Android 16 才有，Android 13～15 上总是失败，应用就开在一块不出画面的屏上。现在 Android 13～15 改用绑定副屏的唤醒锁，只唤醒副屏，主屏保持熄灭。
+- **“需要时点亮”对画面也有效**：之前只在触摸被拦截时点亮手机。现在副屏没法单独唤醒时（Android 11、12，或系统不给副屏独立的显示组），执行命令前也会点亮手机到锁屏页，仍受频率和过热限制。后台保活和盯屏不会点亮手机，按电源键关掉的屏幕不会自己又亮。
+- `launch` 的回复会说明副屏是否刚被唤醒；没唤醒时说明原因和该改的设置。
+- **支持内核模式的 Tailscale**（#156，#159 由 [vifdiwxfs](https://github.com/vifdiwxfs) 提交）：“系统 Tailscale”模式现在能识别 Root 手机上由 `tailscaled` 直接建立的 `tailscale0` 网卡。只认这个名字的点对点网卡，远程访问的签名、设备名单和锁定规则不变。
+
 ## 2.1.1-beta6（versionCode 120）
 
 新增六种界面语言，可以在应用里直接更新，并加固了本机连接。签名不变，可从 2.1.0 或之前的测试版直接覆盖安装。
