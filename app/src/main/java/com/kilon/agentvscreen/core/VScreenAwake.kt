@@ -461,13 +461,7 @@ object VScreenAwake {
 
     /** Recover blocked touch under `WAKE_WHEN_NEEDED`, preferring the virtual display's own power group. */
     internal fun wakeForInput(displayId: Int): InputWake {
-        if (VScreenStore.phoneScreenMode.value != VScreenStore.PhoneScreenMode.WAKE_WHEN_NEEDED) {
-            return InputWake(error = tr(S.vscreen_awake_wake_when_needed_mode_is))
-        }
-        if (com.kilon.agentvscreen.host.ThermalGuard.limited) {
-            return InputWake(error = tr(S.vscreen_awake_phone_is_thermally_throttled_automatic))
-        }
-        if (appContext == null) return InputWake(error = tr(S.vscreen_awake_service_not_initialized_cannot_wake))
+        whyNotWake()?.let { return InputWake(error = it) }
         val start = monoClockMs()
         if (targetedWakeBudget.allow(start) && wakeDisplayFn(displayId)) {
             val deadline = monoClockMs() + TARGET_WAKE_TIMEOUT_MS
@@ -490,6 +484,21 @@ object VScreenAwake {
         }
         return if (why == null) InputWake(via = "wake") else InputWake(error = why)
     }
+
+    /** What forbids lighting the phone for a step: the user's setting, heat, or no service. Null when it may be lit. */
+    private fun whyNotWake(): String? = when {
+        VScreenStore.phoneScreenMode.value != VScreenStore.PhoneScreenMode.WAKE_WHEN_NEEDED -> tr(S.vscreen_awake_wake_when_needed_mode_is)
+        com.kilon.agentvscreen.host.ThermalGuard.limited -> tr(S.vscreen_awake_phone_is_thermally_throttled_automatic)
+        appContext == null -> tr(S.vscreen_awake_service_not_initialized_cannot_wake)
+        else -> null
+    }
+
+    /**
+     * 2.1.1-beta8 (#160): under `WAKE_WHEN_NEEDED`, light the phone itself for an app that may not open pages while it is
+     * dark ([Vendor.DarkPages]). Waking the background display's own power group is not enough: the rule asks about the
+     * phone. Null when it is lit, else why not.
+     */
+    internal fun lightForPages(displayId: Int): String? = whyNotWake() ?: lightPhone(displayId) { mainOn -> mainOn }
 
     /**
      * Light the phone (it stays on its lock screen; every power group wakes with it) and wait until [ready], which is told
