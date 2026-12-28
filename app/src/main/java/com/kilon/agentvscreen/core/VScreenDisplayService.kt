@@ -229,7 +229,7 @@ class VScreenDisplayService : Binder {
      */
     private val sound = Sound()
     /** What silences an app where the system keeps no PLAY_AUDIO app-op (#154). */
-    private val silentRoute = SilentRoute { ShellContext(base ?: systemContext()) }
+    private val silentRoute = SilentRoute { ShellContext(base ?: systemContext(), recorder = true) }
     /** 2.0.0-beta2: byte-level TCP forwarder holding the public loopback port (survives app freeze/kill). */
     private val gate = Gate(this)
     private val egress = Egress()
@@ -1839,13 +1839,14 @@ class VScreenDisplayService : Binder {
     }
 
     /** Presents itself as com.android.shell so DisplayManagerService's package/uid check passes. */
-    private class ShellContext(base: Context) : ContextWrapper(base) {
+    private class ShellContext(base: Context, private val recorder: Boolean = false) : ContextWrapper(base) {
         override fun getPackageName(): String = SHELL_PKG
         override fun getOpPackageName(): String = SHELL_PKG
         override fun getApplicationContext(): Context = this
         override fun getAttributionSource(): AttributionSource =
             if (Build.VERSION.SDK_INT >= 31) {
-                val uid = android.os.Process.myUid()
+                // Who records is looked up by its permissions, and root has none by name; root may speak for the shell.
+                val uid = android.os.Process.myUid().let { if (recorder && it == 0) android.os.Process.SHELL_UID else it }
                 val builder = AttributionSource.Builder(uid)
                 attributionPackageForUid(uid)?.let { builder.setPackageName(it) }
                 builder.build()

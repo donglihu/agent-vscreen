@@ -139,8 +139,9 @@ object PlayAudio {
         return dump.lineSequence().filter { it.contains("AudioPlaybackConfiguration") || it.contains("state:") }.mapNotNull { l ->
             val uid = UPID.find(l)?.groupValues?.get(1)?.toIntOrNull() ?: return@mapNotNull null
             val piid = PIID.find(l)?.groupValues?.get(1)?.toIntOrNull() ?: -1
-            // mutedState is the last field of the line and may name several reasons ("streamVolume appOps").
-            val mutes = l.substringAfter("mutedState:", "").trim().split(Regex("[\\s,|\\[\\]]+"))
+            // mutedState may name several reasons ("streamVolume appOps"). Since Android 14 the format follows it on the same
+            // line, and read as a reason it made every player a muted one.
+            val mutes = l.substringAfter("mutedState:", "").substringBefore("FormatInfo{").trim().split(Regex("[\\s,|\\[\\]]+"))
                 .filter { it.isNotEmpty() && !it.equals("none", true) }.toSet()
             Player(piid, uid, Regex("\\bstate:started\\b").containsMatchIn(l), mutes)
         }.distinctBy { it.piid to it.uid }.toList()

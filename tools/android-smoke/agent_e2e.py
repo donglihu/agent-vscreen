@@ -572,7 +572,8 @@ def muting():
         if by == "route":
             tone(False)
             time.sleep(36)
-            wl = [l.strip() for l in shell("dumpsys", "power").splitlines() if "AudioIn" in l]
+            # The locks held now; further up the same dump tells of past ones.
+            wl = [l.strip() for l in shell("dumpsys", "power").splitlines() if l.strip().startswith("PARTIAL_WAKE_LOCK") and "AudioIn" in l]
             check(name + ": nothing keeps the phone awake while the app is still", not wl, str(wl)[:200])
             tone(True)
             heard, how, n, w = sounds(name + ", playing again")
