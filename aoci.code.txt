@@ -496,6 +496,7 @@ WindowProtectionTest.kt[TU5T]: F:验证窗口保护状态机的前后两帧提�
 TabsTest.kt[TT5T]: F:测试实时页开关前后的底栏次序 | R:code:app/src/main/java/com/kilon/agentvscreen/ui/App.kt | A:- | S:设置始终在最后
 LiveHelpTest.kt[TH8T]: F:测试各类失败的处理步骤与Shell放行提示的出现条件 | R:code:app/src/main/java/com/kilon/agentvscreen/ui/LiveHelp.kt | A:- | S:-
 StrongConfirmPageTest.kt[TS5S]: F:测试确认页的按钮只作用于页面显示的那个请求，过期后不落到别的请求上 | R:code:app/src/main/java/com/kilon/agentvscreen/ui/StrongConfirmActivity.kt,code:app/src/main/java/com/kilon/agentvscreen/host/StrongConfirm.kt | A:- | S:-
+ActionRowTest.kt[TA3R]: F:逐语言、状态和字号测量首页圆形按钮等宽且文字不被截断或拆词 | R:code:app/src/main/java/com/kilon/agentvscreen/ui/Overview.kt | A:- | S:-
 
 ===/<repository>/app/src/test/resources/===
 robolectric.properties[TL2T]: F:Robolectric默认zh-rCN限定符，测试默认中文文字 | R:- | A:- | S:-
