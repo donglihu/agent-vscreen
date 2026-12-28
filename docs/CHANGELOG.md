@@ -2,6 +2,17 @@
 
 Full release history follows newest first. See also [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) and [中文版本记录](CHANGELOG.zh-CN.md).
 
+## 2.1.1-beta8 (versionCode 122)
+
+Deals with taps that open nothing and muting that does not hold on vivo and iQOO phones, lets you switch icon models freely, and adds a Storage page. The signature is unchanged: install over 2.1.0 or an earlier beta.
+
+- **vivo and iQOO: some apps opened no page with the phone off** (#160; thank you [nero5454](https://github.com/nero5454) for the careful comparison). While the phone is off, vivo's system refuses new pages to apps that may not show pages from the background, whichever screen they are on, and does not tell the app. Touches arrive and lists scroll; only what should open a page does nothing. That permission is now read first. With "Wake when needed" the phone is lit before the tap; otherwise a step that led nowhere says why and what to change. Once the app has the permission, its pages open with the phone off and nothing has to be lit.
+- `press` is held as long as it says. Presses of 100 to 300 ms were all held for 300 ms while the reply named the shorter time. Through accessibility, a `press` shorter than the system's long press is now a click, not a long click.
+- `status.screen_off.app_opens_pages` (vivo and iQOO only) tells whether the app on the background screen may open pages while the phone is off.
+- **Another way to mute where the system does not keep the setting** (#154; thank you [peter125816](https://github.com/peter125816) for testing again and again). Systems such as vivo's accept the `PLAY_AUDIO` setting, report success and store nothing. When reading it back shows that, the app's sound is now routed to a channel nobody listens to, both what plays already and what it plays later. This covers automatic muting on the background screen and muting by hand, and needs Android 13 or later. It holds while Agent-VScreen's privileged service runs, and the sound comes back by itself when that ends; apps you muted by hand are muted again when it starts.
+- **Switching icon models no longer downloads again.** Going back to the built-in model used to delete the large one. Now it is only a choice, and the download stays on the phone.
+- **A Storage page** (Settings › General) shows what takes space, clears the cache with one tap, and clears downloaded models, tasks, Skydive sessions and logs one by one. A running task, conversation or recording is left alone, and settings, tokens, routines and app notes are never part of it.
+
 ## 2.1.1-beta7 (versionCode 121)
 
 Fixes the background screen staying black while the phone is off and update checks that stopped at an older version, and supports kernel-mode Tailscale. The signature is unchanged: install over 2.1.0 or an earlier beta.
