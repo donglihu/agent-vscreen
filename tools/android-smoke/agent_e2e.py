@@ -517,7 +517,7 @@ TONE = "com.kilon.avstorture"
 
 
 def tone(on):
-    shell("am", "broadcast", "-n", TONE + "/.PresetReceiver", "--ez", "tone", "true" if on else "false")
+    shell("am", "broadcast", "-W", "--include-stopped-packages", "-n", TONE + "/.PresetReceiver", "--ez", "tone", "true" if on else "false")
     time.sleep(1.5)
 
 

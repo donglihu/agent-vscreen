@@ -57,7 +57,7 @@ internal interface Vendor {
 
         /**
          * One row per app the system decided about, `currentstate` 0 = allowed. No row, or no answer: not known. On
-         * OriginOS 6 this app gets no answer about others, so it is asked again as the shell.
+         * OriginOS 6 this app gets no answer about others and the shell does (V2352A), so it is asked again as the shell.
          */
         override fun darkPages(ctx: Context, pkg: String): DarkPages {
             state(runCatching {
