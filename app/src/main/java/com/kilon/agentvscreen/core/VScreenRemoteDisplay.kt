@@ -729,6 +729,8 @@ internal object VScreenRemoteDisplay {
     fun soundGive(pkg: String): Result<Unit> = call(VScreenDisplayService.SOUND, { it.writeInt(1); it.writeString(pkg) }) { }
     fun soundGiveAll(): Result<Unit> = call(VScreenDisplayService.SOUND, { it.writeInt(3) }) { }
     fun soundList(): Result<List<String>> = call(VScreenDisplayService.SOUND, { it.writeInt(2) }) { r -> List(r.readInt()) { r.readString().orEmpty() } }
+    /** Silence an app that is about to be opened on our screen; true when this call did it. */
+    fun soundAhead(pkg: String): Result<Boolean> = call(VScreenDisplayService.SOUND, { it.writeInt(7); it.writeString(pkg) }) { it.readInt() == 1 }
     /** 2.1.1-beta8 (#154): silence uid [uid] for good without the app-op ([SilentRoute]), or end that. True when it is as asked. */
     fun soundHand(uid: Int, on: Boolean): Result<Boolean> = call(VScreenDisplayService.SOUND, { it.writeInt(5); it.writeInt(uid); it.writeInt(if (on) 1 else 0) }) { it.readInt() == 1 }
     /** Every uid silenced that way, and whether it is heard all the same. */

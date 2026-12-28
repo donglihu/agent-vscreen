@@ -75,6 +75,7 @@ internal object VScreenShell {
             ?: return fail("APP_NOT_FOUND", tr(S.vscreen_shell_no_launch_entry_for_not, clean))
         val targetPkg = if (component.isEmpty()) clean else component.substringBefore('/')
         val what = if (intent != null) intent.joinToString(" ") else component
+        if (displayId > 0) VScreenMute.opening(targetPkg, runCatching { topPackage(0) }.getOrNull())
         var prefix = ""
         if (mode == LaunchMode.RESTART) {
             val r = run(arrayOf("am", "force-stop", targetPkg), 8_000L)

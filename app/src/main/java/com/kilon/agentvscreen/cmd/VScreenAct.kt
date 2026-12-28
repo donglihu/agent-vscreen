@@ -1047,7 +1047,8 @@ internal fun VScreenOffloadHandler.runSegment(
         outs += so; lines += so.text; Call.current()?.report(so.text)
         ctxAct.litForPages?.let { notes += tr(S.vscreen_act_lit_the_phone_for_pages, it) }
         // Said when it can explain what happened: a step that went nowhere. A tap that worked needs no such note.
-        ctxAct.pagesRefused?.let { (app, why) -> if (so.status == "missed" || so.changed == false) notes += tr(S.vscreen_act_pages_refused_while_dark, app, why) }
+        ctxAct.dark?.let { k -> if (so.status == "missed" || so.changed == false || k.nothingCame) notes += tr(S.vscreen_act_pages_refused_while_dark, k.app, k.why) }
+        ctxAct.dark = null
         return so
     }
     fun stepNumOf(label: String): Int = label.substringBefore('.').toIntOrNull() ?: 0
@@ -1496,7 +1497,7 @@ internal fun VScreenOffloadHandler.runSegment(
             var retrySeenNow: String? = null
             var retryTimeoutCode: String? = null
             if (w.met == null && w.stopped == null && step.until != null) {
-                val recovery = if (mayBePagesRefused(d, step, probe, touchTest)) NoReactionRecovery.LIGHT_PHONE else chooseNoReactionRecovery(
+                val recovery = chooseNoReactionRecovery(
                     screenOff = VScreenAwake.screenOff,
                     reachBefore = reachResultBefore,
                     stepKind = step.kind,
@@ -1518,10 +1519,6 @@ internal fun VScreenOffloadHandler.runSegment(
                                 doAction(sid, d, step, ctxAct, lastTap)
                             }
                             NoReactionRecovery.A11Y_FALLBACK -> tryA11yFallback(sid, d, step, ctxAct)
-                            NoReactionRecovery.LIGHT_PHONE -> if (VScreenAwake.lightForPages(d.displayId) != null) null else {
-                                ctxAct.litForPages = topAppName(d)
-                                doAction(sid, d, step, ctxAct, lastTap)
-                            }
                             NoReactionRecovery.NONE -> null
                         }
                         if (retryDone != null && retryDone.miss == null) {
@@ -1625,6 +1622,8 @@ internal fun VScreenOffloadHandler.runSegment(
                     notes.add("NO_CHANGE", tr(S.vscreen_act_after_step_nothing_on_the, label, step.raw))
                 }
             }
+            // A home page moves by itself: that the picture changed does not say that the tap did it.
+            ctxAct.dark?.let { k -> if (before != null && so.status == "done") k.nothingCame = nothingCameOf(d, before, so.point, k) }
             val snappedBackNow = so.gesture?.afterRelease == Gesture.AFTER_SNAPPED_BACK
             if (so.status == "done" && snappedBackNow) {
                 notes.add("SNAP_BACK", tr(S.vscreen_act_step_snapped_back_to_its, label, step.raw))
@@ -1811,10 +1810,13 @@ internal class ActCtx(val sid: String) {
     var point: Pair<Int, Int>? = null
     var focusBefore: String? = null
     var acted = false
-    /** 2.1.1-beta8 (#160): the app on the screen when a step met a phone that refuses its pages while dark, and why it stayed dark. */
-    var pagesRefused: Pair<String, String>? = null
-    /** The phone was lit for such an app in this stretch. */
+    /** 2.1.1-beta8 (#160): set when this step asked an app for a page on a phone that may refuse it because it is dark. */
+    var dark: Dark? = null
+    /** The app the phone was lit for in this stretch. */
     var litForPages: String? = null
+
+    /** [why] the phone stayed dark, and what was in front before the step. */
+    class Dark(val app: String, val why: String, val top: String?, val pageAt: Long) { var nothingCame = false }
 }
 
 /** A resolved target: the point, the words there, (for #N) whether the element had moved, and same-page elements. */
@@ -2374,39 +2376,49 @@ internal val TOUCH_TEST_KINDS = setOf(StepKind.TAP, StepKind.PRESS, StepKind.SWI
 /** Steps that have a verified accessibility node action fallback (`ACTION_CLICK`, `ACTION_LONG_CLICK`, `ACTION_SCROLL_*`). */
 internal val A11Y_FALLBACK_KINDS = setOf(StepKind.TAP, StepKind.PRESS, StepKind.SCROLL)
 
-internal enum class NoReactionRecovery { NONE, SCREEN_OFF_RETRY, A11Y_FALLBACK, LIGHT_PHONE }
-
-private fun topAppName(d: VScreenDisplay): String {
-    val pkg = runCatching { VScreenShell.topPackage(d.displayId) }.getOrNull() ?: return "?"
-    return ScreenText.clean(VScreenKnowledge.label(pkg) ?: pkg, maxLen = 40)
-}
+internal enum class NoReactionRecovery { NONE, SCREEN_OFF_RETRY, A11Y_FALLBACK }
 
 /** Steps that ask the app for another page: a tap, a press, Enter. Scrolling, typing and moving the focus do not. */
 internal fun mayOpenPage(step: Step): Boolean = step.kind == StepKind.TAP || step.kind == StepKind.PRESS ||
     (step.kind == StepKind.KEY && step.text.orEmpty().lowercase() == "enter")
 
 /**
- * 2.1.1-beta8 (#160): on a phone that keeps an app from opening pages while its own screen is off, light the phone before
- * the step that needs one, if the user chose "wake when needed". It then stays lit for the rest of the turn like after
- * any other wake. Otherwise the step still runs (much of what a tap does opens no page) and the reply can say why
- * nothing opened.
+ * 2.1.1-beta8 (#160): some makers keep apps from opening pages while the phone's own screen is off ([Vendor.DarkPages]).
+ * Under "wake when needed" the phone is lit before a step that may ask for a page, unless the system says this app is
+ * allowed: a refused page leaves no trace to go by afterwards (the home page of a shop moves by itself). It then stays
+ * lit for the rest of the turn like after any other wake. Otherwise the step runs all the same, much of what a tap does
+ * opens no page, and the reply can say why nothing came of it.
  */
 private fun VScreenOffloadHandler.lightForPages(d: VScreenDisplay, step: Step, ctx: ActCtx) {
+    ctx.dark = null
     if (!VScreenAwake.screenOff || !mayOpenPage(step)) return
     val pkg = runCatching { VScreenShell.topPackage(d.displayId) }.getOrNull() ?: return
-    if (com.kilon.agentvscreen.core.Vendor.darkPagesHere(context, pkg) != com.kilon.agentvscreen.core.Vendor.DarkPages.REFUSED) return
+    val rule = com.kilon.agentvscreen.core.Vendor.darkPagesHere(context, pkg)
+    if (rule == null || rule == com.kilon.agentvscreen.core.Vendor.DarkPages.ALLOWED) return
     val app = ScreenText.clean(VScreenKnowledge.label(pkg) ?: pkg, maxLen = 40)
-    when (val why = VScreenAwake.lightForPages(d.displayId)) {
-        null -> { ctx.litForPages = app; ctx.pagesRefused = null }
-        else -> ctx.pagesRefused = app to why
-    }
+    val why = VScreenAwake.lightForPages(d.displayId)
+    if (why == null) ctx.litForPages = app
+    else ctx.dark = ActCtx.Dark(app, why, runCatching { VScreenShell.topActivity(d.displayId) }.getOrNull(),
+        com.kilon.agentvscreen.host.VScreenAccessibilityService.pageChangedAt(d.displayId))
 }
 
-/** The same rule may be behind a tap that did nothing at all when the system does not say whether the app is allowed. */
-private fun VScreenOffloadHandler.mayBePagesRefused(d: VScreenDisplay, step: Step, probe: Probe, touchTested: Boolean): Boolean {
-    if (!VScreenAwake.screenOff || touchTested || !mayOpenPage(step) || !probe.noReaction || probe.timeoutCode() != "STEP_MISSED") return false
-    val pkg = runCatching { VScreenShell.topPackage(d.displayId) }.getOrNull() ?: return false
-    return com.kilon.agentvscreen.core.Vendor.darkPagesHere(context, pkg) == com.kilon.agentvscreen.core.Vendor.DarkPages.UNKNOWN
+/** After a settled step: no other page, and nothing at the tapped place that the tap could have done. */
+private fun nothingCameOf(d: VScreenDisplay, before: Bitmap, at: Pair<Int, Int>?, k: ActCtx.Dark): Boolean {
+    val mask = VScreenPerception.mask(d.displayId, MotionTrack.LOOK_SPAN_MS)
+    val moving = at != null && mask != null && (mask.mostly || mask.covers(at.first, at.second))
+    val skip = if (mask != null && !mask.mostly) mask.rectsIn(before.width, before.height) else emptyList()
+    val after = d.latestFrame()?.let { VScreenPerception.small(it) } ?: return false
+    return try {
+        !touchEvidencesReaction(
+            pageChanged = com.kilon.agentvscreen.host.VScreenAccessibilityService.pageChangedAt(d.displayId) > k.pageAt,
+            activityChanged = runCatching { VScreenShell.topActivity(d.displayId) }.getOrNull() != k.top,
+            wholeRatio = Change.ratio(before, after, null, skip),
+            localRatio = if (at == null || moving) null else
+                Change.ratio(before, after, touchLocalRegion(at.first, at.second, d.width, d.height, before.width, before.height), skip).takeIf { it >= 0.0 },
+            targetInMovingMask = moving,
+            hasTargetPoint = at != null,
+        )
+    } finally { after.recycle() }
 }
 
 /** Whether a press of [ms] is a long press to apps (the system's own limit), or only a slow tap. */

@@ -242,6 +242,10 @@ class VScreenDisplayService : Binder {
 
     private inner class Sound {
         private val muted = LinkedHashMap<String, String>()
+        /** Silenced before the app was opened ([ahead]): until when it may be missing from our screens. */
+        private val expected = HashMap<String, Long>()
+        /** This system took the app-op once and kept nothing: do not lose time asking again. */
+        @Volatile private var dropsOps = false
         @Volatile private var watchHandle: LoopWatchdog.Handle? = null
         private var checks = 0
 
@@ -281,11 +285,12 @@ class VScreenDisplayService : Binder {
          */
         fun mute(pkg: String): Int = synchronized(muted) {
             if (!PackageNames.isValid(pkg)) return 0
-            if (pkg in muted) return 2
-            // #154: a cloned app is the same package under another user, with records and players of its own.
-            val done = users().filter { u -> uidOf(pkg, u)?.let { silence(u, pkg, it) } == true }
+            val done = if (pkg !in muted) take(pkg) else {
+                // Asked for ahead and there now: whether it can be heard is still to be seen.
+                expected.remove(pkg) ?: return 2
+                muted[pkg].orEmpty().split(',').mapNotNull { it.toIntOrNull() }
+            }
             if (done.isEmpty()) return 0
-            muted[pkg] = done.joinToString(","); save(); watch()
             runCatching {
                 Thread.sleep(300)
                 val dump = sh("dumpsys", "audio")
@@ -294,6 +299,20 @@ class VScreenDisplayService : Binder {
             }
             1
         }
+
+        /**
+         * [pkg] is about to be opened on one of our screens. Silencing it when it is there lets its first sound out, so it
+         * is done while the app starts. True when it is silent because of this call.
+         */
+        fun ahead(pkg: String): Boolean = synchronized(muted) {
+            if (!PackageNames.isValid(pkg) || pkg in muted) return false
+            expected[pkg] = android.os.SystemClock.elapsedRealtime() + EXPECTED_MS
+            take(pkg).isNotEmpty().also { if (!it) expected.remove(pkg) }
+        }
+
+        /** The users whose copy of [pkg] is silenced now. #154: a cloned app is the same package under another user, with records and players of its own. */
+        private fun take(pkg: String): List<Int> = users().filter { u -> uidOf(pkg, u)?.let { silence(u, pkg, it) } == true }
+            .also { if (it.isNotEmpty()) { muted[pkg] = it.joinToString(","); save(); watch() } }
 
         /** Silenced for good by the user's hand, where the app-op does not hold: [on] false gives it back. True when it is as asked. */
         fun hand(uid: Int, on: Boolean): Boolean {
@@ -312,10 +331,11 @@ class VScreenDisplayService : Binder {
             fun read() = runCatching { PlayAudio.parse(sh(*PlayAudio.readArgv(user, pkg).toTypedArray())) }.getOrNull()
             if (PlayAudio.silent(read() ?: return false)) return false
             val own = uid.takeIf { alone(user, it) }
+            if (dropsOps && own != null && silentRoute.take(own, SilentRoute.Why.SCREEN)) return true
             runCatching { PlayAudio.silenceArgvs(user, pkg, own).forEach { argv -> sh(*argv.toTypedArray()) } }
             if (read()?.let(PlayAudio::took) == true) return true
             runCatching { PlayAudio.giveBackArgvs(user, pkg, own).forEach { argv -> sh(*argv.toTypedArray()) } }
-            return own != null && silentRoute.take(own, SilentRoute.Why.SCREEN)
+            return own != null && silentRoute.take(own, SilentRoute.Why.SCREEN).also { if (it) dropsOps = true }
         }
 
         /** The uid of [user]'s copy; null when that user has none. */
@@ -342,7 +362,7 @@ class VScreenDisplayService : Binder {
                     !PlayAudio.silent(PlayAudio.parse(sh(*PlayAudio.readArgv(u, pkg).toTypedArray())))
                 }.getOrDefault(false)
             }.all { it }
-            if (ok || !installed(pkg)) muted.remove(pkg)
+            if (ok || !installed(pkg)) { muted.remove(pkg); expected.remove(pkg) }
             save()
         }
 
@@ -389,7 +409,8 @@ class VScreenDisplayService : Binder {
             fun pkgs(r: Root) = (r.children.mapNotNull { it.second } + listOfNotNull(r.top)).map { it.substringBefore('/') }
             val here = roots.filter { it.displayId in ours }.flatMap { pkgs(it) }.toSet()
             val front = roots.firstOrNull { it.displayId == 0 && it.visible && it.type == 1 }?.top?.substringBefore('/')
-            muted.keys.filter { it !in here || it == front }.forEach { give(it) }
+            val now = android.os.SystemClock.elapsedRealtime()
+            muted.keys.filter { (it !in here && (expected[it] ?: 0L) < now) || it == front }.forEach { give(it) }
         }
 
         private fun watch() {
@@ -560,6 +581,7 @@ class VScreenDisplayService : Binder {
                         3 -> { sound.giveAll(); out.writeInt(0) }
                         4 -> { val scan = sound.scanAll(); out.writeInt(0); out.writeString(scan) }
                         5 -> { val uid = data.readInt(); val on = data.readInt() == 1; val ok = sound.hand(uid, on); out.writeInt(0); out.writeInt(if (ok) 1 else 0) }
+                        7 -> { val ok = sound.ahead(data.readString().orEmpty()); out.writeInt(0); out.writeInt(if (ok) 1 else 0) }
                         6 -> { val s = silentRoute.state(); out.writeInt(0); out.writeInt(s.size); s.forEach { (uid, heard) -> out.writeInt(uid); out.writeInt(if (heard) 1 else 0) } }
                         else -> { val l = sound.list(); out.writeInt(0); out.writeInt(l.size); l.forEach { out.writeString(it) } }
                     }
@@ -1983,7 +2005,9 @@ class VScreenDisplayService : Binder {
         /** A display nobody touched for this long (app gone) is released. */
         const val ORPHAN_MS = 20 * 60_000L
         /** Bump when the protocol changes, so Shizuku restarts an old service process. */
-        const val PROTOCOL = 31
+        const val PROTOCOL = 32
+        /** How long an app silenced ahead of its start may take to appear on the screen. */
+        const val EXPECTED_MS = 20_000L
         /** Shizuku's reserved "destroy user service" transaction. */
         const val DESTROY_CODE = 16777115
         private const val SHELL_PKG = "com.android.shell"

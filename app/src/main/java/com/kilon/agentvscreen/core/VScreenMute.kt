@@ -80,6 +80,20 @@ object VScreenMute {
     /** "allow" / "ignore" / "default" … as `appops get` says it, or null when it cannot be read. */
     internal fun parseMode(out: String): String? = VScreenDisplayService.parsePlayAudio(out)
 
+    /** Silenced while they were being opened; [sync] tells of them once they are there. */
+    private val ahead = HashSet<String>()
+
+    /**
+     * [pkg] is being opened on the background screen. Until 2.1.1-beta8 it was silenced once its picture had settled, and
+     * what it played first came out of the phone. Costs the opening nothing: it runs beside it. Same rules as [sync].
+     */
+    fun opening(pkg: String, mainTop: String?) {
+        val c = ctx ?: return
+        if (!enabled || pkg == c.packageName || pkg == mainTop || VScreenShell.isProtected(pkg) || pkg in plays()) return
+        Thread { runCatching { if (VScreenRemoteDisplay.soundAhead(pkg).getOrDefault(false)) synchronized(ahead) { ahead += pkg } } }
+            .apply { isDaemon = true; name = "vscreen-mute-ahead" }.start()
+    }
+
     /**
      * Make what is on [displayId] silent and give back what left it. [mainTop] = the package in front on the main screen
      * (never muted, given back if it was). Returns the packages newly muted (for the reply).
@@ -90,7 +104,8 @@ object VScreenMute {
         val here = runCatching { VScreenHandoff.tasksOn(displayId).map { it.pkg } }.getOrNull() ?: return emptyList()
         val want = here.filter { it != c.packageName && it != mainTop && !VScreenShell.isProtected(it) && it !in plays() }.toSet()
         val held = VScreenRemoteDisplay.soundList().getOrNull()?.toSet() ?: return emptyList()
-        val codes = want.filter { it !in held }.associateWith { VScreenRemoteDisplay.soundMute(it).getOrNull() ?: 0 }
+        val early = synchronized(ahead) { ahead.toSet().also { ahead.clear() } }
+        val codes = want.filter { it !in held || it in early }.associateWith { VScreenRemoteDisplay.soundMute(it).getOrNull() ?: 0 }
         val newly = codes.filterValues { it == 1 || it == 3 }.keys.toList()
         // 1.4.0-beta13: silenced, but a player it already had keeps playing until the app plays again (said, not hidden).
         heard = codes.filterValues { it == 3 }.keys.toList()

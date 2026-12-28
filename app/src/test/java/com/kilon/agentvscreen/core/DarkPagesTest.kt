@@ -74,6 +74,22 @@ class DarkPagesTest {
         Table.rows.clear()
     }
 
+    @Test fun whatTheAppCannotReadIsAskedAsTheShell() {
+        val vivo = Vendor.of("vivo"); val asked = ArrayList<List<String>>(); val was = VScreenShell.runner
+        fun answers(text: String) { VScreenShell.runner = { argv, _ -> asked += argv.toList(); com.kilon.agentvscreen.host.ShizukuManager.ProcessResult(0, text, "") } }
+        try {
+            answers("Row: 0 currentstate=1\n"); assertEquals(DarkPages.REFUSED, vivo.darkPages(ctx, "com.shell.refused"))
+            answers("Row: 0 currentstate=0\n"); assertEquals(DarkPages.ALLOWED, vivo.darkPages(ctx, "com.shell.allowed"))
+            answers("No result found.\n"); assertEquals(DarkPages.UNKNOWN, vivo.darkPages(ctx, "com.shell.none"))
+            val n = asked.size
+            assertEquals("not asked again at the next step", DarkPages.REFUSED, vivo.darkPages(ctx, "com.shell.refused")); assertEquals(n, asked.size)
+            asked.forEach { assertNull(it.joinToString(" "), ExecAllowlist.check(it.toTypedArray(), null, null, "com.kilon.agentvscreen")) }
+            for (bad in listOf(listOf("content", "query", "--uri", "content://sms"), asked[0].dropLast(1) + "pkgname='a' or 1=1", asked[0].map { if (it == "query") "delete" else it },
+                asked[0].map { if (it.startsWith("content://")) "content://settings/secure" else it }))
+                assertNotNull(bad.joinToString(" "), ExecAllowlist.check(bad.toTypedArray(), null, null, "com.kilon.agentvscreen"))
+        } finally { VScreenShell.runner = was }
+    }
+
     @Test fun vivoSaysWhichAppsMayOpenPages() {
         val vivo = Vendor.of("vivo")
         assertEquals("no such table on this version", DarkPages.UNKNOWN, vivo.darkPages(ctx, "com.a"))
