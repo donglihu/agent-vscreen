@@ -66,12 +66,18 @@ object PlayAudio {
         )
     }
 
+    /** Debug builds, for the emulator: `setprop debug.vscreen.drop_ops 1` makes it a system that takes the op and keeps nothing (#154). */
+    private val dropsOps: Boolean get() = com.kilon.agentvscreen.BuildConfig.DEBUG && runCatching {
+        Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, "debug.vscreen.drop_ops") == "1"
+    }.getOrDefault(false)
+
     /** Pure argv commands that silence [pkg] on its package record and, given [uid] (the app's own), on its UID record. */
     fun silenceArgvs(user: Int, pkg: String, uid: Int?): List<List<String>> {
         require(user >= 0) { "Invalid user: $user" }
         PackageNames.requireValid(pkg)
         require(uid == null || uid >= 0) { "Invalid uid: $uid" }
         val u = user.toString()
+        if (dropsOps) return emptyList()
         return buildList {
             add(listOf("cmd", "appops", "set", "--user", u, pkg, OP, "ignore"))
             if (uid != null) add(listOf("cmd", "appops", "set", "--user", u, "--uid", uid.toString(), OP, "ignore"))
@@ -185,7 +191,8 @@ object PlayAudio {
         "for u in \$us; do (pm list packages -U --user \$u 2>/dev/null || pm list packages --user \$u 2>/dev/null) | grep '^package:' | while read l; do p=\${l#package:}; p=\${p%% *}; " +
         "i=\$(echo \"\$l\" | sed -n 's/.*uid:\\([0-9]*\\).*/\\1/p'); echo \"@@ \$u \$p \$i\"; cmd appops get --user \$u \$p PLAY_AUDIO 2>&1; done; done"
 
-    data class Hit(val user: Int, val pkg: String, val uid: Int?, val modes: Modes)
+    /** [routed]: silenced by [SilentRoute], with no app-op to show for it. */
+    data class Hit(val user: Int, val pkg: String, val uid: Int?, val modes: Modes, val routed: Boolean = false)
 
     /** The readings of [SCAN] (or of [giveBack]'s `@@after` lines), one per package. */
     fun parseScan(out: String): List<Hit> {

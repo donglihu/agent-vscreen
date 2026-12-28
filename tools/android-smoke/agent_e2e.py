@@ -513,6 +513,78 @@ def phone_off():
     shell("wm", "dismiss-keyguard")
 
 
+TONE = "com.kilon.avstorture"
+
+
+def tone(on):
+    shell("am", "broadcast", "-n", TONE + "/.PresetReceiver", "--ez", "tone", "true" if on else "false")
+    time.sleep(1.5)
+
+
+def sounds(what):
+    """Whether the tone is heard, as `sound list` says and as the system's own list of players has it."""
+    r = api("sound list")
+    def find(o, key):
+        if isinstance(o, dict):
+            if key in o:
+                return o[key]
+            o = list(o.values())
+        for v in o if isinstance(o, list) else []:
+            hit = find(v, key)
+            if hit is not None:
+                return hit
+    heard = [h.get("package") for h in find(r, "heard") or []]
+    silent = {s.get("package"): s.get("by") for s in find(r, "silent") or []}
+    uid = re.search(r"uid:(\d+)", shell("cmd", "package", "list", "packages", "-U", TONE))
+    players = [l.strip() for l in shell("dumpsys", "audio").splitlines() if "AudioPlaybackConfiguration" in l and "u/pid:%s/" % (uid.group(1) if uid else "-") in l and "state:started" in l]
+    print(what + ": heard=%s silent=%s\n  %s" % (heard, silent, "\n  ".join(p[:330] for p in players[:3]) or "no player"), flush=True)
+    return TONE in heard, silent.get(TONE), len(players), why(r)
+
+
+def muting():
+    """#154: apps on the background screen are silent, also where the system keeps no PLAY_AUDIO app-op."""
+    run("adb", "install", "-r", "-g", str(APK.parent / "torture-debug.apk"), timeout=240)
+    for way, by in (("app-op", "app_op"), ("route", "route")):
+        name = "mute by " + way
+        shell("setprop", "debug.vscreen.drop_ops", "1" if by == "route" else "0")
+        shell("am", "force-stop", TONE)
+        tone(True)
+        heard, _, n, w = sounds(name + ", before")
+        check(name + ": the tone is heard at first", heard and n > 0, w)
+        r = api("launch " + TONE, timeout=180)
+        check(name + ": launch", r.get("ok") is True, why(r))
+        tone(True)  # launch may have started the app anew
+        time.sleep(3)
+        heard, how, n, w = sounds(name + ", on the background screen")
+        check(name + ": silent on the background screen", not heard and how == by and n > 0, "heard=%s by=%s players=%d %s" % (heard, how, n, w))
+        tone(True)
+        heard, how, n, w = sounds(name + ", a new player")
+        check(name + ": and so is a player it makes later", not heard and how == by and n > 0, "heard=%s by=%s players=%d" % (heard, how, n))
+        api("release")
+        time.sleep(4)
+        tone(True)
+        heard, how, n, w = sounds(name + ", released")
+        check(name + ": heard again after release", heard and how is None, "heard=%s by=%s players=%d" % (heard, how, n))
+        r = api("sound mute " + TONE)
+        time.sleep(1)
+        heard, how, n, w = sounds(name + ", muted by hand")
+        check(name + ": muted by hand", r.get("ok") is True and not heard and how == by, "heard=%s by=%s %s" % (heard, how, why(r)))
+        if by == "route":
+            tone(False)
+            time.sleep(36)
+            wl = [l.strip() for l in shell("dumpsys", "power").splitlines() if "AudioIn" in l]
+            check(name + ": nothing keeps the phone awake while the app is still", not wl, str(wl)[:200])
+            tone(True)
+            heard, how, n, w = sounds(name + ", playing again")
+            check(name + ": still silent when it plays again", not heard and n > 0, "heard=%s by=%s players=%d" % (heard, how, n))
+        r = api("sound unmute " + TONE)
+        tone(True)
+        heard, how, n, w = sounds(name + ", unmuted")
+        check(name + ": heard again when unmuted", r.get("ok") is True and heard and how is None, "heard=%s by=%s %s" % (heard, how, why(r)))
+        tone(False)
+    shell("setprop", "debug.vscreen.drop_ops", "0")
+
+
 def main():
     global TOKEN
     setup()
@@ -571,6 +643,7 @@ def main():
     check("release", r.get("ok") is True, str(r.get("code")))
     r = api("launch com.android.settings", timeout=180)
     phone_off()
+    muting()
 
     st = api("status")
     text = json.dumps(st)

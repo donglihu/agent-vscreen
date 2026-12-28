@@ -228,6 +228,8 @@ class VScreenDisplayService : Binder {
      * the next service start for anything a killed service left behind ([Sound.FILE]).
      */
     private val sound = Sound()
+    /** What silences an app where the system keeps no PLAY_AUDIO app-op (#154). */
+    private val silentRoute = SilentRoute { ShellContext(base ?: systemContext()) }
     /** 2.0.0-beta2: byte-level TCP forwarder holding the public loopback port (survives app freeze/kill). */
     private val gate = Gate(this)
     private val egress = Egress()
@@ -287,10 +289,21 @@ class VScreenDisplayService : Binder {
             runCatching {
                 Thread.sleep(300)
                 val dump = sh("dumpsys", "audio")
-                if (done.any { u -> PlayAudio.audible(dump, uidOf(pkg, u) ?: -1) == true }) return 3
+                val routed = silentRoute.state()
+                if (done.mapNotNull { uidOf(pkg, it) }.any { routed[it] ?: (PlayAudio.audible(dump, it) == true) }) return 3
             }
             1
         }
+
+        /** Silenced for good by the user's hand, where the app-op does not hold: [on] false gives it back. True when it is as asked. */
+        fun hand(uid: Int, on: Boolean): Boolean {
+            if (!on) { silentRoute.give(uid, SilentRoute.Why.HAND); return true }
+            return alone(uid / 100_000, uid) && silentRoute.take(uid, SilentRoute.Why.HAND)
+        }
+
+        /** [uid] is an app's, and no other package shares it. */
+        private fun alone(user: Int, uid: Int): Boolean = uid % 100_000 >= 10_000 &&
+            runCatching { sh("cmd", "package", "list", "packages", "--user", "$user", "--uid", "$uid").lines().count { l -> l.startsWith("package:") } == 1 }.getOrDefault(false)
 
         private fun users(): List<Int> = PlayAudio.parseUsers(runCatching { sh("pm", "list", "users") }.getOrDefault(""))
 
@@ -298,11 +311,11 @@ class VScreenDisplayService : Binder {
         private fun silence(user: Int, pkg: String, uid: Int): Boolean {
             fun read() = runCatching { PlayAudio.parse(sh(*PlayAudio.readArgv(user, pkg).toTypedArray())) }.getOrNull()
             if (PlayAudio.silent(read() ?: return false)) return false
-            val own = uid.takeIf { it % 100_000 >= 10_000 && runCatching { sh("cmd", "package", "list", "packages", "--user", "$user", "--uid", "$it").lines().count { l -> l.startsWith("package:") } == 1 }.getOrDefault(false) }
+            val own = uid.takeIf { alone(user, it) }
             runCatching { PlayAudio.silenceArgvs(user, pkg, own).forEach { argv -> sh(*argv.toTypedArray()) } }
             if (read()?.let(PlayAudio::took) == true) return true
             runCatching { PlayAudio.giveBackArgvs(user, pkg, own).forEach { argv -> sh(*argv.toTypedArray()) } }
-            return false
+            return own != null && silentRoute.take(own, SilentRoute.Why.SCREEN)
         }
 
         /** The uid of [user]'s copy; null when that user has none. */
@@ -323,7 +336,9 @@ class VScreenDisplayService : Binder {
             val users = muted[pkg].orEmpty().split(',').mapNotNull { it.toIntOrNull() }.ifEmpty { listOf(0) }
             val ok = users.map { u ->
                 runCatching {
-                    PlayAudio.giveBackArgvs(u, pkg, uidOf(pkg, u)).forEach { argv -> sh(*argv.toTypedArray()) }
+                    val uid = uidOf(pkg, u)
+                    uid?.let { silentRoute.give(it, SilentRoute.Why.SCREEN) }
+                    PlayAudio.giveBackArgvs(u, pkg, uid).forEach { argv -> sh(*argv.toTypedArray()) }
                     !PlayAudio.silent(PlayAudio.parse(sh(*PlayAudio.readArgv(u, pkg).toTypedArray())))
                 }.getOrDefault(false)
             }.all { it }
@@ -544,6 +559,8 @@ class VScreenDisplayService : Binder {
                         1 -> { sound.give(data.readString().orEmpty()); out.writeInt(0) }
                         3 -> { sound.giveAll(); out.writeInt(0) }
                         4 -> { val scan = sound.scanAll(); out.writeInt(0); out.writeString(scan) }
+                        5 -> { val uid = data.readInt(); val on = data.readInt() == 1; val ok = sound.hand(uid, on); out.writeInt(0); out.writeInt(if (ok) 1 else 0) }
+                        6 -> { val s = silentRoute.state(); out.writeInt(0); out.writeInt(s.size); s.forEach { (uid, heard) -> out.writeInt(uid); out.writeInt(if (heard) 1 else 0) } }
                         else -> { val l = sound.list(); out.writeInt(0); out.writeInt(l.size); l.forEach { out.writeString(it) } }
                     }
                 }
@@ -1966,7 +1983,7 @@ class VScreenDisplayService : Binder {
         /** A display nobody touched for this long (app gone) is released. */
         const val ORPHAN_MS = 20 * 60_000L
         /** Bump when the protocol changes, so Shizuku restarts an old service process. */
-        const val PROTOCOL = 30
+        const val PROTOCOL = 31
         /** Shizuku's reserved "destroy user service" transaction. */
         const val DESTROY_CODE = 16777115
         private const val SHELL_PKG = "com.android.shell"
