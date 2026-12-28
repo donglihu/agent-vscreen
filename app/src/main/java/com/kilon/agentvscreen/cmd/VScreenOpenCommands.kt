@@ -39,9 +39,6 @@ internal fun VScreenOffloadHandler.syncRotation(d: VScreenDisplay): String? =
         tr(S.vscreen_open_commands_could_not_read_the_screen, it.javaClass.simpleName)
     }
 
-/** How long a launch waits for an app that shows a still picture but nothing to read. */
-private const val APP_CONTENT_MS = 2_000L
-
 /**
  * Open [pkg]. The screen is built in the orientation the app declares (else the way it ran last time, else the
  * device's natural way); if the app turns it at runtime, or the vendor downscales it, the screen is rebuilt / the
@@ -97,13 +94,6 @@ internal fun VScreenOffloadHandler.doLaunch(sid: String, pkg: String, orient: Bo
                 w = waitOn(d, p, 10_000L - (SystemClock.elapsedRealtime() - t0), null)
                 if (w.met == null || VScreenPerception.blankFor(d.displayId) == null || SystemClock.elapsedRealtime() - t0 >= 10_000L) break
                 Thread.sleep(300)
-            }
-            // What stands still may be the system's start screen, with the app still behind it: wait for something of the
-            // app's own to read. (Muting used to come in between here and hid this for a second.) Games have nothing.
-            if (w.met != null && com.kilon.agentvscreen.host.VScreenAccessibilityService.getInstance() != null && !VScreenShell.isGame(context, pkg)) {
-                val t1 = SystemClock.elapsedRealtime(); var waited = false
-                while (SystemClock.elapsedRealtime() - t1 < APP_CONTENT_MS && runCatching { a11yRaw(d) }.getOrNull()?.isEmpty() == true) { waited = true; Thread.sleep(100) }
-                if (waited) waitOn(d, p, 1_500L, null).let { if (it.met != null) w = it }
             }
         } finally { p.close() }
         val ms = SystemClock.elapsedRealtime() - t0

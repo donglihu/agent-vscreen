@@ -223,10 +223,14 @@ object VScreenAwake {
         if (released || parked) return null
         val st = stateOfDisplay(displayId) ?: return null
         val active = needsAwake()
-        // ON is sufficient for frames. Input reachability is checked separately by the touch router.
-        if (st == Display.STATE_ON) {
+        val alone = canWakeAloneFlags(flags)
+        // 2.1.1-beta8 (#158): up to the first releases of Android 15 a display without a group of its own goes on saying ON
+        // while it sleeps with the phone, and shows black. What tells is that the system takes it for not interactive.
+        val black = st == Display.STATE_ON && !alone && screenOff && InputReach.interactiveProbe(displayId) == false
+        // With a group of its own ON is sufficient for frames. Input reachability is checked separately by the touch router.
+        if (st == Display.STATE_ON && !black) {
             // While locked, Keyguard overrides PowerManager's timeout to 10 s globally; refresh our own power group.
-            if (active && canWakeAloneFlags(flags) && displayId != Display.DEFAULT_DISPLAY && phoneLocked()) {
+            if (active && alone && displayId != Display.DEFAULT_DISPLAY && phoneLocked()) {
                 // Up to the first releases of Android 15 a display draws on when its group has fallen asleep, but takes
                 // no touches. Waking the group lights nothing.
                 if (screenOff && InputReach.interactiveProbe(displayId) == false && targetedWakeBudget.allow(monoClockMs()) && wakeDisplayFn(displayId)) {
@@ -239,13 +243,13 @@ object VScreenAwake {
         }
         // 2.0.1-beta1: with the phone screen off and no work pending (a read between turns), the display is not woken:
         // waking it can light the phone. The reply says the picture is from before it slept.
-        if (screenOff && !active) return tr(S.vscreen_awake_the_phone_screen_is_off, stateName(st))
+        val was = if (black) "ASLEEP" else stateName(st)
+        if (screenOff && !active) return tr(S.vscreen_awake_the_phone_screen_is_off, was)
         require(displayId != Display.DEFAULT_DISPLAY) { "VScreenAwake must never run input on display 0" }
-        val alone = canWakeAloneFlags(flags)
         val wasOff = screenOff
         // Lighting the phone wakes every display. With its screen on already that shows nobody anything new.
         val phone = if (wasOff) light && VScreenStore.phoneScreenMode.value == VScreenStore.PhoneScreenMode.WAKE_WHEN_NEEDED else alone
-        if (!alone && !phone) return tr(S.vscreen_awake_the_screen_is_asleep_state, stateName(st)) + keepScreenHint()
+        if (!alone && !phone) return tr(S.vscreen_awake_the_screen_is_asleep_state, was) + keepScreenHint()
         val now = monoClockMs()
         val targeted = alone && (lastTargetedWakeFailMs == Long.MIN_VALUE || now - lastTargetedWakeFailMs >= TARGET_WAKE_FAIL_COOLDOWN_MS) &&
             targetedWakeBudget.allow(now)
@@ -257,16 +261,18 @@ object VScreenAwake {
             if (!on) lastTargetedWakeFailMs = monoClockMs()
         }
         if (!on && phone) {
-            val why = lightPhone(displayId) { stateOfDisplay(displayId) == Display.STATE_ON }
+            val why = lightPhone(displayId) { mainOn ->
+                stateOfDisplay(displayId) == Display.STATE_ON && (!black || (mainOn && InputReach.interactiveProbe(displayId) != false))
+            }
             on = why == null
             if (!on && !targeted) return why
         }
-        woken(displayId, on, stateName(st), wasOff)
+        woken(displayId, on, was, wasOff)
         if (on) {
             lastKeepAwakeOk = alone && phoneLocked() && keepDisplayAwakeFn(displayId)
             onWoken()
         }
-        return if (on) tr(S.vscreen_awake_the_screen_had_gone_to, stateName(st), if (wasOff) "，手机熄屏中" else "", if (wasOff) ", phone screen off" else "") else tr(S.vscreen_awake_the_screen_is_asleep_and, stateName(st)) + keepScreenHint()
+        return if (on) tr(S.vscreen_awake_the_screen_had_gone_to, was, if (wasOff) "，手机熄屏中" else "", if (wasOff) ", phone screen off" else "") else tr(S.vscreen_awake_the_screen_is_asleep_and, was) + keepScreenHint()
     }
 
     private fun woken(displayId: Int, on: Boolean, was: String, phoneOff: Boolean) {

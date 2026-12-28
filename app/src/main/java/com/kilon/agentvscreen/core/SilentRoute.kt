@@ -7,6 +7,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
 import android.media.AudioRecord
+import android.os.Binder
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
@@ -40,7 +41,7 @@ internal class SilentRoute(private val context: () -> Context) {
     private var watching: AudioManager.AudioPlaybackCallback? = null
 
     /** Silence [uid]; false when the system does not allow it, and then nothing of ours is left. */
-    @Synchronized fun take(uid: Int, why: Why): Boolean {
+    @Synchronized fun take(uid: Int, why: Why): Boolean = asOurselves {
         if (Build.VERSION.SDK_INT < 31) return false
         val had = routes[uid]
         val r = had ?: runCatching { register(uid) }.onFailure { Log.w(TAG, "uid $uid: ${it.javaClass.simpleName}: ${it.message ?: it.cause?.message}") }.getOrNull() ?: return false
@@ -48,14 +49,23 @@ internal class SilentRoute(private val context: () -> Context) {
         r.why += why
         routes[uid] = r
         watch()
-        return true
+        true
     }
 
-    @Synchronized fun give(uid: Int, why: Why) {
+    @Synchronized fun give(uid: Int, why: Why): Unit = asOurselves {
         val r = routes[uid] ?: return
         r.why -= why
         if (r.why.isEmpty()) { routes -= uid; unregister(r) }
         watch()
+    }
+
+    /**
+     * We are called by the app. Inside its call the audio classes name the app as the one who records, under the shell's
+     * package; as root the system takes that at its word and refuses the pair.
+     */
+    private inline fun <T> asOurselves(block: () -> T): T {
+        val caller = Binder.clearCallingIdentity()
+        try { return block() } finally { Binder.restoreCallingIdentity(caller) }
     }
 
     @Synchronized fun holds(uid: Int): Boolean = uid in routes

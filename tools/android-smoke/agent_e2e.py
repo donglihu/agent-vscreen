@@ -459,7 +459,9 @@ def open_settings(name):
     """Launch, and look: the app is there, on a picture taken now that shows more than one colour."""
     r = api("launch com.android.settings", timeout=180)
     els = (r.get("screen") or {}).get("elements") or []
-    check(name + ": launch opens the app", r.get("ok") is True and len(els) > 0, "elements=%d %s, %s" % (len(els), [e.get("text") for e in els][:12], why(r)))
+    if not check(name + ": launch opens the app", r.get("ok") is True and len(els) > 0, "elements=%d %s, %s" % (len(els), [e.get("text") for e in els][:12], why(r))):
+        # What the system did to the app meanwhile: resumed, paused, stopped, and the screen states.
+        print("\n".join(l[:200] for l in shell("logcat", "-d", "-b", "events", "-t", "600").splitlines() if re.search(r"wm_|screen_|power_", l))[-6000:], flush=True)
     r = api("look")
     text = str(r.get("text"))
     pic = next(iter(r.get("images") or []), None)
@@ -471,8 +473,8 @@ def open_settings(name):
             size = len(f.read())
     except Exception as e:
         print("picture:", repr(e), str(pic)[:200], flush=True)
-    # One flat colour of this size is a JPEG of a few KB, a page of Settings several times that.
-    check(name + ": the picture shows it now", r.get("ok") is True and "s old" not in text and size > 15_000, "%d bytes, %s" % (size, text[:160].replace("\n", " | ")))
+    # One flat colour (a black screen) of this size is a JPEG of 26.5 KB, a page of Settings 63 KB and more.
+    check(name + ": the picture shows it now", r.get("ok") is True and "s old" not in text and size > 40_000, "%d bytes, %s" % (size, text[:160].replace("\n", " | ")))
     s = screen_off_state()
     brief("awake", s)
     return s
@@ -501,8 +503,8 @@ def phone_off():
     check(name + ": the screen has none", screen_off_state().get("own_power_group") is False, why(r))
     before = phone_asleep(name)
     s = open_settings(name)
-    # Where such a display goes dark with the phone, the phone is lit for it; where it draws on, there is no need to.
-    check(name + ": the phone is lit when it has to be", s.get("display_state") == "ON" and (before.get("display_state") == "ON" or lit(s) > lit(before)),
+    # Such a display sleeps with the phone, whether it says so (Android 16) or goes on saying ON and shows black (14, 15).
+    check(name + ": the phone is lit for it", s.get("display_state") == "ON" and lit(s) > lit(before),
           "%s, lit %s -> %s" % (before.get("display_state"), lit(before), lit(s)))
     api("done")
     control("screen:allow_sleep")
