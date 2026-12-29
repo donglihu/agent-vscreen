@@ -88,7 +88,8 @@ object Permissions {
             .put("apps_blocked", JSONArray(VScreenStore.rules.value.filter { it.value == VScreenStore.Rule.BLOCK }.keys.toList()))
             .put("apps_read_only", JSONArray(VScreenStore.rules.value.filter { it.value == VScreenStore.Rule.READONLY }.keys.toList()))
             .put("fixed", JSONArray().apply {
-                put(tr(S.permissions_every_payment_is_confirmed_on))
+                if (StrongConfirm.effectiveAct(tok, Policy.MONEY, nowMs, touch = false) == Policy.Act.ASK && !tok.trusted)
+                    put(tr(S.permissions_every_payment_is_confirmed_on))
                 if (public) put(tr(S.permissions_system_actions_are_never_available))
             })
             .put("enforced_by", tr(S.permissions_the_phone_checks_every_command))

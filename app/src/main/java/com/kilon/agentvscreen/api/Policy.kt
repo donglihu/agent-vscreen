@@ -41,7 +41,7 @@ object Policy {
         Row(OPERATE, "应用操作", "App actions", "启动应用、点击、输入、滑动", "Launch apps, tap, type, swipe", ALL3),
         Row(CAUTION, "敏感操作", "Sensitive actions", "可恢复的删除、购买流程中的中间步骤、强制停止应用、将前台应用移至后台", "Recoverable deletes, intermediate purchase steps, force-stopping apps, moving the foreground app to the background", ALL3),
         Row(DESTROY, "不可撤销操作", "Irreversible actions", "卸载应用、清除应用数据、永久删除、注销账号、恢复出厂设置", "Uninstalling, clearing app data, permanent deletion, closing accounts, factory reset", ALL3),
-        Row(MONEY, "支付", "Payments", "付款、提交订单、转账、充值；不可设为“允许”", "Paying, placing orders, transfers, top-ups; cannot be set to Allowed", listOf(Act.ASK, Act.DENY)),
+        Row(MONEY, "支付", "Payments", "付款、提交订单、转账、充值", "Paying, placing orders, transfers, top-ups", ALL3),
         Row(SYSTEM, "系统操作", "System actions", "修复权限、清理后台、强制停止等系统级命令", "Permission repair, background cleanup, force-stop and other system-level commands", ALL3),
         Row(RATE, "高频操作", "High action rate", "每分钟超过 ${com.kilon.agentvscreen.host.Risk.RATE_MAX_PER_MIN} 次操作；设为“允许”时仅记录并发送通知", "More than ${com.kilon.agentvscreen.host.Risk.RATE_MAX_PER_MIN} actions per minute; when Allowed it is only logged and notified", listOf(Act.ALLOW, Act.ASK)),
     )
@@ -57,7 +57,7 @@ object Policy {
         Tokens.LOOK to t(Act.DENY, Act.DENY, Act.DENY, Act.DENY, Act.DENY, Act.ASK),
         Tokens.CAREFUL to t(Act.ALLOW, Act.DENY, Act.ASK, Act.ASK, Act.ASK, Act.ASK),
         Tokens.FREE to t(Act.ALLOW, Act.DENY, Act.ASK, Act.ASK, Act.ALLOW, Act.ALLOW),
-        Tokens.FREE_SYSTEM to t(Act.ALLOW, Act.ALLOW, Act.ASK, Act.ASK, Act.ALLOW, Act.ALLOW),
+        Tokens.FREE_SYSTEM to t(Act.ALLOW, Act.ALLOW, Act.ALLOW, Act.ASK, Act.ALLOW, Act.ALLOW),
     )
 
     /** The table of [level] with [custom] rows on top; a public client never gets system actions. */
@@ -69,7 +69,7 @@ object Policy {
         return out
     }
 
-    /** A choice a row does not offer falls to the nearest stricter one (money is never "allowed"). */
+    /** A choice a row does not offer falls to the nearest stricter one. */
     fun clamp(key: String, a: Act): Act {
         val choices = row(key)?.choices ?: return a
         if (a in choices) return a

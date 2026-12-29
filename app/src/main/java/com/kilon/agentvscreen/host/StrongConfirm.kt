@@ -87,12 +87,14 @@ object StrongConfirm {
     fun effectiveAct(tok: Tokens.Token, key: String, nowMs: Long = clock(), touch: Boolean = true): com.kilon.agentvscreen.api.Policy.Act {
         var best = tok.act(key)
         if (best == com.kilon.agentvscreen.api.Policy.Act.ALLOW) return best
-        // Payments are never lifted by a row grant; a level grant can at most make them "ask" (each payment confirmed).
+        // Payments are never lifted by a grant: only the user's own table (custom row or the full preset, set on the
+        // phone) can allow them. A level grant can at most make them "ask" (each payment confirmed).
         if (key != com.kilon.agentvscreen.api.Policy.MONEY && hasGrant(tok.id, grantKey(ROW_GRANT, key), nowMs, touch)) return com.kilon.agentvscreen.api.Policy.clamp(key, com.kilon.agentvscreen.api.Policy.Act.ALLOW)
         for (lv in listOf(Tokens.FREE_SYSTEM, Tokens.FREE, Tokens.CAREFUL)) {
             if (tok.publicOnly && lv !in Tokens.PUBLIC_LEVELS) continue
             if (!hasGrant(tok.id, grantKey(LEVEL_GRANT, lv), nowMs, touch)) continue
-            val a = com.kilon.agentvscreen.api.Policy.table(lv, emptyMap(), tok.publicOnly)[key] ?: continue
+            var a = com.kilon.agentvscreen.api.Policy.table(lv, emptyMap(), tok.publicOnly)[key] ?: continue
+            if (key == com.kilon.agentvscreen.api.Policy.MONEY && a.rank > com.kilon.agentvscreen.api.Policy.Act.ASK.rank) a = com.kilon.agentvscreen.api.Policy.Act.ASK
             if (a.rank > best.rank) best = a
         }
         return com.kilon.agentvscreen.api.Policy.clamp(key, best)
@@ -986,7 +988,13 @@ object StrongConfirm {
         levelChange?.let { (tid, lv) ->
             // "row:<key>": the agent asked for one row it was not allowed; the user allowed that row.
             if (lv.startsWith("row:")) Tokens.setAct(tid, lv.removePrefix("row:"), com.kilon.agentvscreen.api.Policy.Act.ALLOW)
-            else Tokens.setLevel(tid, lv)
+            else {
+                // An elevation the agent asked for never allows payments, even permanently to the full preset:
+                // keep the money row at Ask me unless the user had already allowed it in the table themselves.
+                val keepMoney = if (lv == Tokens.FREE_SYSTEM && Tokens.byId(tid)?.act(com.kilon.agentvscreen.api.Policy.MONEY) != com.kilon.agentvscreen.api.Policy.Act.ALLOW)
+                    mapOf(com.kilon.agentvscreen.api.Policy.MONEY to com.kilon.agentvscreen.api.Policy.Act.ASK) else emptyMap()
+                Tokens.setLevel(tid, lv, keepMoney)
+            }
             Audit.security("level_up", "token=${req.tokenName} $lv")
         }
         val riskLabel = req.risks.joinToString("+") { it.name }

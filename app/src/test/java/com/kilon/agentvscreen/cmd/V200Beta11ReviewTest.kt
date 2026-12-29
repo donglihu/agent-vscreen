@@ -147,6 +147,23 @@ class V200Beta11ReviewTest {
         Tokens.revoke(tok.id)
     }
 
+    // Payments can be allowed in the user's own table, but an elevation the agent asks for never allows them:
+    // not temporarily to the full preset, and not permanently either.
+    @Test fun elevationToFullNeverAllowsPayments() {
+        val (t, _) = Tokens.createLevel("agent-m", Tokens.FREE)
+        StrongConfirm.grantAgent(t.id)
+        val call = Call("s1", tokenId = t.id, tokenName = t.name)
+        val id = Call.with(call) {
+            try { handler.elevateCmd(OffloadArgs(listOf("free_system", "--why", "系统操作", "--for", "always"))); null }
+            catch (e: ActionError) { e.data?.optJSONObject("confirm")?.optString("id") }
+        }
+        assertTrue(StrongConfirm.approve(ctx, id!!, StrongConfirm.BY_BIOMETRIC, range = StrongConfirm.Range.ALWAYS))
+        assertEquals(Tokens.FREE_SYSTEM, Tokens.byId(t.id)!!.level)
+        assertEquals(Act.ALLOW, Tokens.byId(t.id)!!.act(Policy.SYSTEM))
+        assertEquals(Act.ASK, Tokens.byId(t.id)!!.act(Policy.MONEY))
+        Tokens.revoke(t.id)
+    }
+
     // Review: permissions say per row whether elevate can help and what to do next.
     @Test fun permissionsGiveCanRequestAndNextAction() {
         val (t, _) = Tokens.createLevel("agent-p", Tokens.CAREFUL)

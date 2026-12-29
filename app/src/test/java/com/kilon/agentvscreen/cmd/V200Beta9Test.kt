@@ -47,16 +47,18 @@ class V200Beta9Test {
 
     @After fun tearDown() { StrongConfirm.resetForTests(); Risk.resetForTests() }
 
-    @Test fun presetsAreOrderedAndMoneyIsNeverAllowed() {
+    @Test fun presetsAreOrderedAndOnlyFullAllowsMoney() {
         val order = listOf(Tokens.LOOK, Tokens.CAREFUL, Tokens.FREE, Tokens.FREE_SYSTEM)
         // Each preset allows at least as much as the one before it, row by row.
         order.zipWithNext().forEach { (a, b) ->
             Policy.ROWS.forEach { r -> assertTrue("${r.key} $a→$b", Policy.PRESETS.getValue(b).getValue(r.key).rank >= Policy.PRESETS.getValue(a).getValue(r.key).rank) }
         }
-        order.forEach { assertTrue(Policy.PRESETS.getValue(it).getValue(Policy.MONEY) != Act.ALLOW) }
-        assertEquals(Act.ASK, Policy.clamp(Policy.MONEY, Act.ALLOW))
+        // Only the full preset allows payments; the user can still set the money row to Allowed on any level.
+        order.dropLast(1).forEach { assertTrue(Policy.PRESETS.getValue(it).getValue(Policy.MONEY) != Act.ALLOW) }
+        assertEquals(Act.ALLOW, Policy.PRESETS.getValue(Tokens.FREE_SYSTEM).getValue(Policy.MONEY))
+        assertEquals(Act.ALLOW, Policy.clamp(Policy.MONEY, Act.ALLOW))
         assertEquals(Act.ASK, Policy.clamp(Policy.RATE, Act.DENY))
-        assertEquals(Act.ASK, Policy.table(Tokens.FREE, mapOf(Policy.MONEY to Act.ALLOW))[Policy.MONEY])
+        assertEquals(Act.ALLOW, Policy.table(Tokens.FREE, mapOf(Policy.MONEY to Act.ALLOW))[Policy.MONEY])
         // A public client never gets system actions, whatever the table says.
         assertEquals(Act.DENY, Policy.table(Tokens.FREE_SYSTEM, emptyMap(), publicOnly = true)[Policy.SYSTEM])
         assertEquals("look", Policy.scopeOf(Policy.PRESETS.getValue(Tokens.LOOK)))
@@ -69,11 +71,11 @@ class V200Beta9Test {
     @Test fun widenedListsOnlyRowsThatAllowMore() {
         val free = Policy.PRESETS.getValue(Tokens.FREE)
         assertEquals(emptyList<String>(), Policy.widened(free, Policy.PRESETS.getValue(Tokens.CAREFUL)))
-        assertEquals(listOf(Policy.SYSTEM), Policy.widened(free, Policy.PRESETS.getValue(Tokens.FREE_SYSTEM)))
+        assertEquals(listOf(Policy.SYSTEM, Policy.MONEY), Policy.widened(free, Policy.PRESETS.getValue(Tokens.FREE_SYSTEM)))
         assertEquals(listOf(Policy.DESTROY), Policy.widened(free, Policy.table(Tokens.FREE, mapOf(Policy.DESTROY to Act.ALLOW, Policy.CAUTION to Act.DENY))))
         val json = Policy.toJson(mapOf(Policy.DESTROY to Act.ALLOW, Policy.MONEY to Act.ALLOW))
         json.put("bogus", "allow")
-        assertEquals(mapOf(Policy.DESTROY to Act.ALLOW, Policy.MONEY to Act.ASK), Policy.fromJson(json))
+        assertEquals(mapOf(Policy.DESTROY to Act.ALLOW, Policy.MONEY to Act.ALLOW), Policy.fromJson(json))
     }
 
     @Test fun setActKeepsOnlyRowsThatDifferFromThePreset() {
@@ -130,6 +132,11 @@ class V200Beta9Test {
         Tokens.setAct(t.id, Policy.DESTROY, Act.DENY)
         val code = Call.with(call) { try { Consent.require(ctx, "d1", "卸载", "x", kind = Consent.DESTROY, pkg = "com.example.a"); null } catch (e: ActionError) { e.code } }
         assertEquals("NEEDS_CONFIRM", code)
+        // Payments set to Allowed in the agent's table pass without a question, like any other allowed class.
+        Tokens.setAct(t.id, Policy.MONEY, Act.ALLOW)
+        assertEquals(Act.ALLOW, Tokens.byId(t.id)!!.act(Policy.MONEY))
+        assertEquals(Act.ALLOW, Consent.actFor(Consent.MONEY, call))
+        Call.with(call) { Consent.require(ctx, "m1", "付款", "x", kind = Consent.MONEY, pkg = "com.example.a") }
         assertEquals(listOf(StrongConfirm.Range.ONCE), Consent.rangesFor(Consent.MONEY))
         assertFalse(StrongConfirm.Range.TODAY in Consent.rangesFor(Consent.DESTROY))
         Tokens.revoke(t.id)
