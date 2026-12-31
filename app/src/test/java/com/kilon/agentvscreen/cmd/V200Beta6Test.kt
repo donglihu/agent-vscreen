@@ -246,20 +246,18 @@ class V200Beta6Test {
     fun l6RealTouchPredicateAndConfirmButtonRejectSyntheticAndA11y() {
         // Real touchscreen hardware (matches spike API 30 & 34: deviceId=4, !isVirtual, supportsTouchscreen, flags=0).
         assertTrue(StrongConfirm.isRealTouchFields(deviceId = 4, flags = 0x0, hasDevice = true, isVirtual = false, supportsTouchscreen = true))
-        // Reject our service / adb input / a11y dispatchGesture (deviceId=-1, Virtual).
-        assertFalse(StrongConfirm.isRealTouchFields(deviceId = -1, flags = 0x0, hasDevice = true, isVirtual = true, supportsTouchscreen = false))
-        // Reject deviceId == 0.
-        assertFalse(StrongConfirm.isRealTouchFields(deviceId = 0, flags = 0x0, hasDevice = false, isVirtual = true, supportsTouchscreen = false))
-        // Reject missing InputDevice.
-        assertFalse(StrongConfirm.isRealTouchFields(deviceId = 5, flags = 0x0, hasDevice = false, isVirtual = false, supportsTouchscreen = true))
-        // Reject virtual device even with positive id.
-        assertFalse(StrongConfirm.isRealTouchFields(deviceId = 5, flags = 0x0, hasDevice = true, isVirtual = true, supportsTouchscreen = true))
-        // Reject non-touchscreen device (e.g. keyboard).
-        assertFalse(StrongConfirm.isRealTouchFields(deviceId = 2, flags = 0x0, hasDevice = true, isVirtual = false, supportsTouchscreen = false))
-        // Reject FLAG_IS_ACCESSIBILITY_EVENT (0x800) even with positive id.
+        // Fork: screen mirroring (scrcpy 投屏) injects finger touches via a virtual device
+        // (deviceId=-1); those must be able to hold-to-confirm.
+        assertTrue(StrongConfirm.isRealTouchFields(deviceId = -1, flags = 0x0, hasDevice = true, isVirtual = true, supportsTouchscreen = false))
+        assertTrue(StrongConfirm.isRealTouchFields(deviceId = -1, flags = 0x0, hasDevice = false, isVirtual = true, supportsTouchscreen = false, toolType = MotionEvent.TOOL_TYPE_UNKNOWN))
+        // Mouse / touchpad input still cannot confirm, hardware or injected.
+        assertFalse(StrongConfirm.isRealTouchFields(deviceId = -1, flags = 0x0, hasDevice = true, isVirtual = true, supportsTouchscreen = false, source = android.view.InputDevice.SOURCE_MOUSE, toolType = MotionEvent.TOOL_TYPE_MOUSE))
+        assertFalse(StrongConfirm.isRealTouchFields(deviceId = 4, flags = 0x0, hasDevice = true, isVirtual = false, supportsTouchscreen = false, source = android.view.InputDevice.SOURCE_MOUSE, toolType = MotionEvent.TOOL_TYPE_MOUSE))
+        // Reject FLAG_IS_ACCESSIBILITY_EVENT (0x800), hardware or injected (a11y dispatchGesture).
         assertFalse(StrongConfirm.isRealTouchFields(deviceId = 4, flags = 0x802, hasDevice = true, isVirtual = false, supportsTouchscreen = true))
+        assertFalse(StrongConfirm.isRealTouchFields(deviceId = -1, flags = 0x800, hasDevice = true, isVirtual = true, supportsTouchscreen = false))
 
-        // StrongConfirmButtonView: filterTouchesWhenObscured=true, no OnLongClickListener, ignores a11y CLICK/LONG_CLICK & synthetic touch with audit.
+        // StrongConfirmButtonView: filterTouchesWhenObscured=true, no OnLongClickListener, ignores a11y CLICK/LONG_CLICK & mouse touch with audit; injected finger touch (mirroring) may hold.
         var approved = false
         val btn = StrongConfirmButtonView(
             context = ctx,
@@ -278,11 +276,28 @@ class V200Beta6Test {
         assertFalse(approved)
 
         val t = SystemClock.uptimeMillis()
+        // Mirroring-style injected finger touch starts the hold (approval still needs the full 3 s).
         val injected = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 50f, 20f, 0)
         try {
-            assertFalse(btn.onTouchEvent(injected))
+            assertTrue(btn.onTouchEvent(injected))
         } finally {
             injected.recycle()
+        }
+        assertFalse(approved)
+        val up = MotionEvent.obtain(t, t, MotionEvent.ACTION_UP, 50f, 20f, 0)
+        try {
+            assertTrue(btn.onTouchEvent(up))
+        } finally {
+            up.recycle()
+        }
+        assertFalse(approved)
+        // Mouse-source touch is still dropped with an L6 audit.
+        val mouse = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 50f, 20f, 0)
+        try {
+            mouse.source = android.view.InputDevice.SOURCE_MOUSE
+            assertFalse(btn.onTouchEvent(mouse))
+        } finally {
+            mouse.recycle()
         }
         assertFalse(approved)
         val audits = Audit.tail(30).map { it.optString("what") }

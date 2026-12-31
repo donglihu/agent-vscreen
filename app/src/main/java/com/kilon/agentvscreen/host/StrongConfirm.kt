@@ -1217,26 +1217,37 @@ object StrongConfirm {
 
     // ── L6 real-touch check (6.1 L6 / 6.10 #1) ──────────────────────────────
 
-    /** Pure L6 predicate finalized by Stage 6 spike (6.10 #1). */
+    /**
+     * Pure L6 predicate (6.10 #1), relaxed in this fork so screen mirroring (scrcpy and similar
+     * 投屏 tools) can hold-to-confirm: mirroring injects touches through a virtual device
+     * (`deviceId = -1`), which the original predicate rejected outright, leaving the owner unable
+     * to authorize a new agent from the mirrored screen at all.
+     *
+     * Accepted: real touchscreen hardware, or an injected finger touch (virtual device, finger or
+     * unknown tool type, non-mouse source) such as mirroring produces. Still rejected:
+     * accessibility events (`FLAG_IS_ACCESSIBILITY_EVENT`, e.g. `dispatchGesture`) and mouse /
+     * touchpad input. The 3 s hold and the L5 obscured-window guard are unchanged.
+     *
+     * Trade-off, accepted by the owner: injected finger touches are indistinguishable from
+     * mirroring, so this layer no longer proves a physical finger was on the glass.
+     */
     internal fun isRealTouchFields(
         deviceId: Int,
         flags: Int,
         hasDevice: Boolean,
         isVirtual: Boolean,
         supportsTouchscreen: Boolean,
-    ): Boolean = deviceId > 0 &&
-        (flags and FLAG_IS_ACCESSIBILITY_EVENT) == 0 &&
-        hasDevice &&
-        !isVirtual &&
-        supportsTouchscreen
+        source: Int = InputDevice.SOURCE_TOUCHSCREEN,
+        toolType: Int = MotionEvent.TOOL_TYPE_FINGER,
+    ): Boolean {
+        if ((flags and FLAG_IS_ACCESSIBILITY_EVENT) != 0) return false
+        val hardware = deviceId > 0 && hasDevice && !isVirtual && supportsTouchscreen
+        val mirrored = toolType != MotionEvent.TOOL_TYPE_MOUSE &&
+            (source and InputDevice.SOURCE_MOUSE) != InputDevice.SOURCE_MOUSE
+        return hardware || mirrored
+    }
 
-    /**
-     * 2.0.0-beta6 (6.1 L6 / 6.10 #1): used ONLY in 6.2 no-lockscreen hold confirm.
-     * Verified on API 30 & 34: our service injection, `adb shell input`, and accessibility `dispatchGesture`
-     * all arrive with `deviceId = -1` (`Virtual`, `isVirtual = true`, `supportsTouchscreen = false`) and are
-     * rejected 48/48; real touchscreen hardware (`virtio_input_multi_touch_1`) arrives with `deviceId > 0`,
-     * `!isVirtual`, `supportsTouchscreen = true`, and no `FLAG_IS_ACCESSIBILITY_EVENT`, passing 16/16.
-     */
+    /** Used by the 6.2 no-lockscreen hold confirm and the light tap confirm. See [isRealTouchFields]. */
     fun isRealTouch(ev: MotionEvent): Boolean {
         val id = ev.deviceId
         val dev = if (id > 0) InputDevice.getDevice(id) else null
@@ -1246,6 +1257,8 @@ object StrongConfirm {
             hasDevice = dev != null,
             isVirtual = dev?.isVirtual ?: true,
             supportsTouchscreen = dev?.supportsSource(InputDevice.SOURCE_TOUCHSCREEN) == true,
+            source = ev.source,
+            toolType = if (ev.pointerCount > 0) ev.getToolType(0) else MotionEvent.TOOL_TYPE_UNKNOWN,
         )
     }
 
